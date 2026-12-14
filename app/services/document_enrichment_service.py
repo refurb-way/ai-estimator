@@ -70,8 +70,7 @@ Your job — extract every piece of information visible:
    lines, e.g. "KITCHEN 3.77 x 3.17M  12'4" x 10'5"": use the metric figures as width_m x length_m, and do not
    convert the feet and inches. A plan with no dimension lines and no printed sizes has no dimensions:
    leave them null rather than estimating from the drawing.
-   If a ceiling height is printed (e.g. "CH 3.06m", "ceiling height 2.4m"), add a line to structural_notes:
-   "Ceiling height 3.06 m (<room name, or all rooms>)".
+   A printed ceiling height ("CH 3.06m") is a measurement, not work: do not list it in structural_notes or work_items.
 
 4. dimensions: Overall/external dimensions NOT belonging to a specific room (total width,
    total depth, extension setback, garden boundary distance, etc.)
