@@ -15,4 +15,6 @@ def test_a_ceiling_height_is_not_to_be_turned_into_a_note_or_a_work_item():
     invented 'metal stud ceiling structure' row. A height belongs in a room field, not in the scope."""
     assert "not work" in _FLOOR_PLAN_PROMPT
     assert "do not list it in structural_notes" in _FLOOR_PLAN_PROMPT
+    assert "ceiling_height_m" in _FLOOR_PLAN_PROMPT
+    assert "never copy it to other rooms" in _FLOOR_PLAN_PROMPT
     assert "add a line to structural_notes" not in _FLOOR_PLAN_PROMPT

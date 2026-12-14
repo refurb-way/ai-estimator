@@ -240,6 +240,8 @@ class ExtractedRoom(BaseModel):
     width_m: float = Field(gt=0)
     length_m: float = Field(gt=0)
     area_m2: float = Field(gt=0)
+    # Printed on the plan for this room (e.g. "CH 3.06m"); None means unknown, and the takeoff then assumes a height for the level.
+    ceiling_height_m: float | None = Field(default=None, gt=0)
 
 
 class ExtractedRoomTakeoff(BaseModel):

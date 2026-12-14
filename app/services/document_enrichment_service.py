@@ -18,8 +18,8 @@ Return ONLY valid JSON, no markdown fences:
   "page_type": "<one of: floor_plan | structural_drawing | structural_calc | section_elevation | schedule | other>",
   "description": "<complete transcription — see instructions above>",
   "rooms": [
-    {"name": "Kitchen", "floor_level": "Ground Floor", "width_m": 3.5, "length_m": 4.2},
-    {"name": "WC", "floor_level": "Ground Floor", "width_m": 1.8, "length_m": null}
+    {"name": "Kitchen", "floor_level": "Ground Floor", "width_m": 3.5, "length_m": 4.2, "ceiling_height_m": 2.7},
+    {"name": "WC", "floor_level": "Ground Floor", "width_m": 1.8, "length_m": null, "ceiling_height_m": null}
   ],
   "dimensions": [
     {"element": "Overall building width", "width_m": 8.5, "length_m": null}
@@ -70,7 +70,9 @@ Your job — extract every piece of information visible:
    lines, e.g. "KITCHEN 3.77 x 3.17M  12'4" x 10'5"": use the metric figures as width_m x length_m, and do not
    convert the feet and inches. A plan with no dimension lines and no printed sizes has no dimensions:
    leave them null rather than estimating from the drawing.
-   A printed ceiling height ("CH 3.06m") is a measurement, not work: do not list it in structural_notes or work_items.
+   A printed ceiling height ("CH 3.06m", "ceiling height 2.4m") is a measurement, not work: put it in that room's
+   ceiling_height_m (metres) and do not list it in structural_notes or work_items. Set it only for the room it is
+   printed in or on; never copy it to other rooms. Leave ceiling_height_m null when no height is printed for the room.
 
 4. dimensions: Overall/external dimensions NOT belonging to a specific room (total width,
    total depth, extension setback, garden boundary distance, etc.)

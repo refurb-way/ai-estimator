@@ -48,6 +48,13 @@ def _round(value: float) -> float:
     return round(value, 2)
 
 
+def _wall_height_m(room: ExtractedRoom) -> float:
+    """The height printed on the plan for this room, else the assumed height for its level."""
+    if room.ceiling_height_m:
+        return room.ceiling_height_m
+    return _LEVEL_WALL_HEIGHTS_M.get(room.level.lower(), 2.4)
+
+
 def _sum_room_area(rooms: list[ExtractedRoom], level: str) -> float:
     return _round(
         sum(room.area_m2 for room in rooms if room.level.lower() == level.lower())
@@ -57,14 +64,14 @@ def _sum_room_area(rooms: list[ExtractedRoom], level: str) -> float:
 def _sum_estimated_wall_finish_area(rooms: list[ExtractedRoom]) -> float:
     total = 0.0
     for room in rooms:
-        height = _LEVEL_WALL_HEIGHTS_M.get(room.level.lower(), 2.4)
+        height = _wall_height_m(room)
         perimeter = 2 * (room.width_m + room.length_m)
         total += perimeter * height * _OPENING_DEDUCTION_FACTOR
     return _round(total)
 
 
 def _estimate_room_wall_finish_area(room: ExtractedRoom) -> float:
-    height = _LEVEL_WALL_HEIGHTS_M.get(room.level.lower(), 2.4)
+    height = _wall_height_m(room)
     perimeter = 2 * (room.width_m + room.length_m)
     return _round(perimeter * height * _OPENING_DEDUCTION_FACTOR)
 

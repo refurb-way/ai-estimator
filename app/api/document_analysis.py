@@ -28,6 +28,7 @@ class EnrichedRoom(BaseModel):
     floor_level: str | None = None
     width_m: float | None = None
     length_m: float | None = None
+    ceiling_height_m: float | None = None
 
 
 class EnrichedDimension(BaseModel):
@@ -57,6 +58,22 @@ class EnrichPageResponse(BaseModel):
     classification_confidence: float = 0.0
 
 
+# A ceiling is between a low loft or cellar (1.8 m) and a tall hall or double-height room (6 m); anything else is a misread
+# (a dimension in millimetres, a floor-to-floor figure) and is dropped, not trusted.
+MIN_CEILING_HEIGHT_M = 1.8
+MAX_CEILING_HEIGHT_M = 6.0
+
+
+def plausible_ceiling_height(value) -> float | None:
+    try:
+        height = float(value)
+    except (TypeError, ValueError):
+        return None
+    if MIN_CEILING_HEIGHT_M <= height <= MAX_CEILING_HEIGHT_M:
+        return round(height, 2)
+    return None
+
+
 def _coerce_rooms(raw: list) -> list[EnrichedRoom]:
     rooms: list[EnrichedRoom] = []
     for item in raw or []:
@@ -68,6 +85,7 @@ def _coerce_rooms(raw: list) -> list[EnrichedRoom]:
                 floor_level=item.get("floor_level") or None,
                 width_m=item.get("width_m") or None,
                 length_m=item.get("length_m") or None,
+                ceiling_height_m=plausible_ceiling_height(item.get("ceiling_height_m")),
             )
         )
     return [r for r in rooms if r.name]
