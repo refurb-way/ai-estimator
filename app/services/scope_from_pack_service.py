@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import logging
 from time import perf_counter
 
@@ -45,6 +44,36 @@ flooring, decorating, joinery, external, roofing, prelims, general.
 """
 
 
+def _scope_text_with_sections(summary: str, sections: list) -> str:
+    """The text the quote's AI Draft is given. The model's own `scope_text` is a short user-facing summary (its prompt
+    says so), so on a real drawing pack it came out as a couple of generic sentences while the actual work lines sat in
+    `sections`. The text is the summary followed by those lines, trade by trade."""
+    blocks: list[str] = []
+    for section in sections or []:
+        if not isinstance(section, dict):
+            continue
+        lines = [
+            str(line).strip()
+            for line in (section.get("lines") or [])
+            if str(line).strip()
+        ]
+        if not lines:
+            continue
+        title = (
+            str(section.get("title") or section.get("key") or "General").strip().upper()
+        )
+        blocks.append(f"{title}:\n" + "\n".join(f"- {line}" for line in lines))
+    if not blocks:
+        return summary
+    head = (summary or "").strip()
+    return (
+        "SCOPE OF WORK:\n"
+        + (head + "\n\n" if head else "\n")
+        + "\n\n".join(blocks)
+        + "\n"
+    )
+
+
 def generate_scope_from_context_pack(context_pack: dict) -> dict:
     if not settings.openai_api_key:
         return {"scope_text": _fallback_scope(context_pack), "model_name": "fallback"}
@@ -87,13 +116,17 @@ def generate_scope_from_context_pack(context_pack: dict) -> dict:
         )
         parsed = _json.loads(raw)
         return {
-            "scope_text": parsed.get("scope_text", ""),
+            "scope_text": _scope_text_with_sections(
+                parsed.get("scope_text", ""), parsed.get("sections", [])
+            ),
             "sections": parsed.get("sections", []),
             "model_name": model,
             "usage": {
                 "prompt_tokens": usage.prompt_tokens,
                 "completion_tokens": usage.completion_tokens,
-            } if usage else None,
+            }
+            if usage
+            else None,
         }
     except Exception:
         logger.exception("generate_scope_from_pack failed — using fallback")
@@ -138,7 +171,9 @@ def _build_user_content(pack: dict) -> str:
 
     electrical = pack.get("electrical_fixtures") or []
     if electrical:
-        parts.append(f"\nELECTRICAL FIXTURES: {len(electrical)} items found in drawings")
+        parts.append(
+            f"\nELECTRICAL FIXTURES: {len(electrical)} items found in drawings"
+        )
 
     uncertainties = pack.get("uncertainties") or []
     if uncertainties:
@@ -165,16 +200,34 @@ def _fallback_scope(pack: dict) -> str:
     work_items = pack.get("work_items") or []
     if work_items:
         from collections import defaultdict
+
         by_trade: dict[str, list[str]] = defaultdict(list)
         for w in work_items:
-            by_trade[(w.get("trade") or "General").upper()].append(w.get("description", ""))
+            by_trade[(w.get("trade") or "General").upper()].append(
+                w.get("description", "")
+            )
         for trade, items in by_trade.items():
             lines.append(f"{trade}:")
             for item in items:
                 lines.append(f"- {item}")
             lines.append("")
     else:
-        lines.extend(["DEMOLITION:", "", "STRUCTURE:", "", "ELECTRICAL:", "", "PLUMBING:", "", "FLOORING:", "", "DECORATING:", ""])
+        lines.extend(
+            [
+                "DEMOLITION:",
+                "",
+                "STRUCTURE:",
+                "",
+                "ELECTRICAL:",
+                "",
+                "PLUMBING:",
+                "",
+                "FLOORING:",
+                "",
+                "DECORATING:",
+                "",
+            ]
+        )
 
     structural_notes = pack.get("structural_notes") or []
     if structural_notes:

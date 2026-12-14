@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from app.schemas import PreviewAssumption, PreviewMatchedRow, ScopeExtractionResponse
@@ -593,8 +594,22 @@ SECTION_DETAIL_BUCKETS: dict[str, tuple[SectionDetailBucket, ...]] = {
 }
 
 
+# "AREAS:" and the room lines under it, as the drawings flow writes them (up to the first blank line). They say which
+# rooms the drawing shows, not what work is wanted.
+_ROOM_INVENTORY_BLOCK = re.compile(
+    r"^[ \t]*areas[ \t]*:[ \t]*\n(?:[^\n]+\n?)*", re.IGNORECASE | re.MULTILINE
+)
+
+
+def _without_room_inventory(prompt: str) -> str:
+    return _ROOM_INVENTORY_BLOCK.sub("", prompt)
+
+
 def _detect_scope_profiles(prompt: str) -> list[ScopeProfile]:
-    lowered = prompt.lower()
+    # A room called "Kitchen/Dining" or "Bathroom" in the drawing's room list is not a kitchen or bathroom job: it used to
+    # raise "this looks like a kitchen refurbishment / bathroom renovation / loft conversion scope" on every plan that
+    # merely showed those rooms.
+    lowered = _without_room_inventory(prompt).lower()
     detected: list[ScopeProfile] = []
     for profile in SCOPE_PROFILES:
         if any(keyword in lowered for keyword in profile.trigger_keywords):

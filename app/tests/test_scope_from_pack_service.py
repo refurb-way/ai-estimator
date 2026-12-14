@@ -122,7 +122,9 @@ class TestGenerateScopeFromContextPack:
         ), patch("openai.OpenAI", return_value=fake_client):
             result = generate_scope_from_context_pack(SAMPLE_PACK)
 
-        assert result["scope_text"] == "Full scope summary"
+        # the summary stays on top, followed by the work lines the AI Draft will actually match against
+        assert result["scope_text"].startswith("SCOPE OF WORK:\nFull scope summary")
+        assert "ELECTRICS:\n- Rewire kitchen" in result["scope_text"]
         assert result["sections"][0]["key"] == "electrics"
         assert result["model_name"] == "gpt-4o"
         assert result["usage"] == {"prompt_tokens": 120, "completion_tokens": 40}
