@@ -295,3 +295,46 @@ class TestDraftQuantities:
             "Ceiling painting": 16.28,
             "Floor laminate": 16.28,
         }
+
+
+class TestMeasuredLengthsInTheModelContext:
+    def test_a_measured_length_is_given_with_its_scale_and_source_and_never_as_a_work_item(
+        self,
+    ):
+        pack = {
+            "rooms": [],
+            "measurements": [
+                {
+                    "label": "Demolition",
+                    "length_m": 86.2,
+                    "scale": "1:50",
+                    "scale_verified": True,
+                    "source_page": 3,
+                    "source_file": "BR-Pack.pdf",
+                },
+                {
+                    "label": "Existing Site Boundary",
+                    "length_m": 66.0,
+                    "scale": "1:50",
+                    "scale_verified": False,
+                    "source_page": 3,
+                    "source_file": "BR-Pack.pdf",
+                },
+                {"label": "", "length_m": 5.0},
+            ],
+        }
+        content = _build_user_content(pack)
+
+        assert "MEASURED FROM THE DRAWINGS:" in content
+        assert "Demolition: 86.2 m at 1:50 (page 3 of BR-Pack.pdf)" in content
+        assert (
+            "Existing Site Boundary: 66.0 m at 1:50 (page 3 of BR-Pack.pdf, scale not checked against the sheet size)"
+            in content
+        )
+        assert "WORK ITEMS" not in content
+        assert "5.0 m" not in content  # an entry without a label is not passed on
+
+    def test_nothing_is_added_when_nothing_was_measured(self):
+        assert "MEASURED FROM THE DRAWINGS" not in _build_user_content(
+            {"rooms": [], "measurements": []}
+        )

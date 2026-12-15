@@ -27,6 +27,10 @@ RULES:
 - Use standard UK QS language: first fix / second fix, strip out, make good, MF ceiling,
   screed, tanking, etc.
 - Do NOT invent work not supported by the context pack data.
+- "MEASURED FROM THE DRAWINGS" lists lengths taken from a sheet's own key at its stated scale (e.g. "Demolition: 86.2 m").
+  Use one only as the quantity of the work it plainly names, in the line itself (e.g. "Demolish internal walls, approx.
+  86 m measured on the plan"); never as an area, never for a different work, and do not add a work only because a length
+  is listed.
 - Where drawings show a wet room without explicit work items, infer "strip and refurbish
   bathroom" as a reasonable assumption and mark it "(assumed)".
 - Include Prelims as a section if prelim requirements are present.
@@ -161,6 +165,23 @@ def _build_user_content(pack: dict) -> str:
             height_str = f"ceiling {height} m" if height else ""
             meta = ", ".join(filter(None, [floor, size_str, area_str, height_str]))
             parts.append(f"  {r.get('name', 'Room')}" + (f" ({meta})" if meta else ""))
+
+    measurements = pack.get("measurements") or []
+    if measurements:
+        parts.append("\nMEASURED FROM THE DRAWINGS:")
+        for m in measurements:
+            length = m.get("length_m")
+            if not length or not m.get("label"):
+                continue
+            checked = (
+                ""
+                if m.get("scale_verified", True)
+                else ", scale not checked against the sheet size"
+            )
+            parts.append(
+                f"  {m['label']}: {length} m at {m.get('scale', '')}"
+                f" (page {m.get('source_page', '?')} of {m.get('source_file', '')}{checked})"
+            )
 
     work_items = pack.get("work_items") or []
     if work_items:
