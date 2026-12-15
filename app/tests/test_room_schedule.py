@@ -103,6 +103,33 @@ class TestBlock:
         )[1]
         assert line == "Hall: 2 × 5"
 
+    def test_an_outdoor_space_is_not_scheduled_as_a_room_to_finish(self):
+        rooms = [
+            {
+                "name": "Garden",
+                "floor_level": "Ground floor",
+                "width_m": 6,
+                "length_m": 4,
+            },
+            {
+                "name": "Rear Patio",
+                "floor_level": "Ground floor",
+                "width_m": 3,
+                "length_m": 3,
+            },
+            {
+                "name": "Kitchen",
+                "floor_level": "Ground floor",
+                "width_m": 4,
+                "length_m": 3,
+            },
+        ]
+        assert room_schedule_lines(rooms) == [
+            SCHEDULE_HEADING,
+            "Ground Floor",
+            "Kitchen: 4 × 3",
+        ]
+
     def test_a_colon_in_a_name_cannot_break_the_line(self):
         assert (
             room_schedule_lines([{"name": "Bed: master", "width_m": 3, "length_m": 4}])[

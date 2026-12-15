@@ -20,6 +20,21 @@ MAX_CEILING_HEIGHT_M = 6.0
 
 SCHEDULE_HEADING = "FLOOR AREAS & ROOMS"
 
+# Spaces a plan draws and measures but that have no interior to finish: listed in a schedule they would be given walls,
+# a ceiling and skirting by the takeoff (a 6 x 4 m garden is not a room to plaster and paint).
+OUTDOOR_WORDS = (
+    "garden",
+    "patio",
+    "terrace",
+    "balcony",
+    "yard",
+    "driveway",
+    "parking",
+    "decking",
+    "lawn",
+    "courtyard",
+)
+
 _LEVEL_ALIASES = {
     "basement": "Basement",
     "cellar": "Basement",
@@ -80,6 +95,7 @@ def _number(value: float) -> str:
 
 def room_schedule_lines(rooms: list) -> list[str]:
     """`Floor Areas & Rooms` block lines for the rooms that have a width and a length; [] when none do.
+    Outdoor spaces (a garden, a patio) are left out.
 
     A room with no level is listed first, before any level line, so the extractor gives it the project's default level
     rather than a wrong stated one. The order of levels is the building's, bottom to top."""
@@ -91,6 +107,8 @@ def room_schedule_lines(rooms: list) -> list[str]:
         length = _positive(room.get("length_m"))
         name = " ".join(str(room.get("name") or "").replace(":", " ").split())
         if not (width and length and name):
+            continue
+        if any(word in name.lower() for word in OUTDOOR_WORDS):
             continue
         line = f"{name}: {_number(width)} × {_number(length)}"
         height = plausible_ceiling_height(room.get("ceiling_height_m"))
