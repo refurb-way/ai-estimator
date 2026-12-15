@@ -338,3 +338,15 @@ class TestMeasuredLengthsInTheModelContext:
         assert "MEASURED FROM THE DRAWINGS" not in _build_user_content(
             {"rooms": [], "measurements": []}
         )
+
+
+class TestMeasuredDemolitionLine:
+    def test_the_line_the_drawings_page_adds_is_read_as_a_quantity(self):
+        """Contract with the page (lib/drawingMeasurements.ts, measuredScopeExtras): one wording, read as a measured quantity."""
+        scope = extract_scope(
+            "SCOPE OF WORK:\n\nDEMOLITION:\n- Demolish walls shown on the demolition plan: 206.9 m²\n"
+        )
+        section = next(s for s in scope.sections if s.key == "demolition")
+        assert [(i.name, i.value, i.unit) for i in section.measure_items] == [
+            ("Demolish walls shown on the demolition plan", 206.9, "m2")
+        ]
