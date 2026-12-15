@@ -10,6 +10,7 @@ from app.schemas import CandidateRow
 from app.schemas import LLMPreviewOutput
 from app.schemas import PreviewAcceptedExample
 from app.schemas import ScopeExtractionResponse
+from app.services.openai_failures import AIAccountUnavailableError, is_account_problem
 from app.services.prompt_builder import (
     build_preview_system_prompt,
     build_preview_user_message,
@@ -250,6 +251,9 @@ class LLMClient:
                     }
                     break
                 except LLMRequestError as exc:
+                    if is_account_problem(exc):
+                        # No credits, a bad key: another attempt (and another, in the next stage) changes nothing.
+                        raise AIAccountUnavailableError(str(exc)) from exc
                     last_error = exc
                     self.last_preview_metadata = {
                         "llm_attempt_count": attempt_number,

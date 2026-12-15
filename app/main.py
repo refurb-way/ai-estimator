@@ -3,7 +3,8 @@ from __future__ import annotations
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 
 from app.api.calculator import router as calculator_router
 from app.api.completeness import router as completeness_router
@@ -22,6 +23,7 @@ from app.api.room_redesign import router as room_redesign_router
 from app.api.scope_extract import router as scope_extract_router
 from app.api.templates import router as templates_router
 from app.config import settings
+from app.services.openai_failures import AIAccountUnavailableError
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +57,15 @@ app = FastAPI(
     description="AI preview service for Combit Estimator Power Platform integration.",
     lifespan=lifespan,
 )
+
+
+@app.exception_handler(AIAccountUnavailableError)
+async def ai_account_unavailable_handler(_request: Request, exc: AIAccountUnavailableError) -> JSONResponse:
+    """The model provider refuses this account (no credits, bad key). Answer at once with a code the app understands."""
+    logger.error("AI provider account unusable: %s", str(exc)[:300])
+    return JSONResponse(status_code=503, content={"detail": exc.user_message, "code": "ai_unavailable"})
+
+
 app.include_router(calculator_router)
 app.include_router(corrections_router)
 app.include_router(completeness_router)

@@ -58,6 +58,7 @@ from app.services.generated_takeoff_defaults import (
     TAKEOFF_HEURISTICS_VERSION,
 )
 from app.services.preview_validator import validate_and_materialize_match
+from app.services.openai_failures import AIAccountUnavailableError
 
 
 @dataclass(frozen=True)
@@ -2201,6 +2202,9 @@ def generate_preview(request: PreviewRequest) -> PreviewResponse:
     if client.is_enabled():
         try:
             return _generate_llm_preview(request, client)
+        except AIAccountUnavailableError:
+            # Not a bad answer to patch over with a keyword guess: the AI cannot be used at all, and the person must be told.
+            raise
         except Exception as exc:
             if not settings.allow_mock_fallback:
                 raise RuntimeError(
