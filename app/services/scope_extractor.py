@@ -12,6 +12,7 @@ from app.schemas import (
     PreviewAssumption,
     ScopeExtractionResponse,
 )
+from app.services.room_schedule import plausible_ceiling_height
 from app.services.scope_parsing import (
     ROOM_LEVELS,
     ROOM_LEVELS_LOWER,
@@ -63,7 +64,7 @@ def _section_key_for_line(line: str) -> str | None:
 def _parse_room(line: str, level: str | None) -> ExtractedRoom | None:
     level = level or "Ground Floor"
     match = re.match(
-        r"^(?P<name>.+?):\s*(?:approx\.?\s*)?(?P<width>\d+(?:\.\d+)?)\s*(?:m)?\s*[×x]\s*(?P<length>\d+(?:\.\d+)?)\s*(?:m)?(?:\s*[=,].*)?$",
+        r"^(?P<name>.+?):\s*(?:approx\.?\s*)?(?P<width>\d+(?:\.\d+)?)\s*(?:m)?\s*[×x]\s*(?P<length>\d+(?:\.\d+)?)\s*(?:m)?(?P<tail>\s*[=,].*)?$",
         line,
         re.IGNORECASE,
     )
@@ -71,12 +72,21 @@ def _parse_room(line: str, level: str | None) -> ExtractedRoom | None:
         return None
     width = float(match.group("width"))
     length = float(match.group("length"))
+    # "Kitchen: 4.5 x 3.2, ceiling 2.7 m": the height printed on the plan for this room (a misread figure is dropped).
+    ceiling = re.search(
+        r"\b(?:ceiling(?:\s+height)?|CH)\s*[:=]?\s*(\d+(?:\.\d+)?)\s*m\b",
+        match.group("tail") or "",
+        re.IGNORECASE,
+    )
     return ExtractedRoom(
         level=level,
         name=match.group("name").strip(),
         width_m=width,
         length_m=length,
         area_m2=_round(width * length),
+        ceiling_height_m=plausible_ceiling_height(ceiling.group(1))
+        if ceiling
+        else None,
     )
 
 

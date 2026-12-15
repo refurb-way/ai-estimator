@@ -4,6 +4,10 @@ import logging
 from time import perf_counter
 
 from app.config import settings
+from app.services.room_schedule import (
+    append_room_schedule,
+    plausible_ceiling_height,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -116,8 +120,11 @@ def generate_scope_from_context_pack(context_pack: dict) -> dict:
         )
         parsed = _json.loads(raw)
         return {
-            "scope_text": _scope_text_with_sections(
-                parsed.get("scope_text", ""), parsed.get("sections", [])
+            "scope_text": append_room_schedule(
+                _scope_text_with_sections(
+                    parsed.get("scope_text", ""), parsed.get("sections", [])
+                ),
+                context_pack.get("rooms") or [],
             ),
             "sections": parsed.get("sections", []),
             "model_name": model,
@@ -148,7 +155,11 @@ def _build_user_content(pack: dict) -> str:
             area = r.get("area_m2")
             floor = r.get("floor_level") or ""
             area_str = f"{area} m²" if area else ""
-            meta = ", ".join(filter(None, [floor, area_str]))
+            width, length = r.get("width_m"), r.get("length_m")
+            size_str = f"{width} x {length} m" if width and length else ""
+            height = plausible_ceiling_height(r.get("ceiling_height_m"))
+            height_str = f"ceiling {height} m" if height else ""
+            meta = ", ".join(filter(None, [floor, size_str, area_str, height_str]))
             parts.append(f"  {r.get('name', 'Room')}" + (f" ({meta})" if meta else ""))
 
     work_items = pack.get("work_items") or []
@@ -187,9 +198,17 @@ def _build_user_content(pack: dict) -> str:
 def _fallback_scope(pack: dict) -> str:
     lines = ["SCOPE OF WORK:", ""]
     rooms = pack.get("rooms") or []
-    if rooms:
+    # A room with a width and a length goes into the schedule block at the end (the form the takeoff reads); the rest
+    # are listed here with whatever the plan gave (an area, a floor).
+    sized = {
+        id(r)
+        for r in rooms
+        if isinstance(r, dict) and r.get("width_m") and r.get("length_m")
+    }
+    unsized = [r for r in rooms if id(r) not in sized]
+    if unsized:
         lines.append("AREAS:")
-        for r in rooms:
+        for r in unsized:
             area = r.get("area_m2")
             floor = r.get("floor_level") or ""
             area_str = f" — {area} m²" if area else ""
@@ -243,4 +262,4 @@ def _fallback_scope(pack: dict) -> str:
             lines.append(f"- {p.get('text', '')}")
         lines.append("")
 
-    return "\n".join(lines)
+    return append_room_schedule("\n".join(lines), rooms)

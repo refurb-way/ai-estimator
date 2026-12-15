@@ -9,6 +9,7 @@ from app.security import require_api_key
 from app.services.document_chat_service import chat_about_document
 from app.services.document_enrichment_service import enrich_page_with_vision
 from app.services.document_synthesis_service import synthesize_document_to_markdown
+from app.services.room_schedule import plausible_ceiling_height
 from app.services.scope_from_pack_service import generate_scope_from_context_pack
 
 router = APIRouter(prefix="/v1/document-analysis", tags=["document-analysis"])
@@ -58,20 +59,7 @@ class EnrichPageResponse(BaseModel):
     classification_confidence: float = 0.0
 
 
-# A ceiling is between a low loft or cellar (1.8 m) and a tall hall or double-height room (6 m); anything else is a misread
-# (a dimension in millimetres, a floor-to-floor figure) and is dropped, not trusted.
-MIN_CEILING_HEIGHT_M = 1.8
-MAX_CEILING_HEIGHT_M = 6.0
-
-
-def plausible_ceiling_height(value) -> float | None:
-    try:
-        height = float(value)
-    except (TypeError, ValueError):
-        return None
-    if MIN_CEILING_HEIGHT_M <= height <= MAX_CEILING_HEIGHT_M:
-        return round(height, 2)
-    return None
+# The ceiling bounds and the check live in services/room_schedule.py (the scope text reads them back too).
 
 
 def _coerce_rooms(raw: list) -> list[EnrichedRoom]:
