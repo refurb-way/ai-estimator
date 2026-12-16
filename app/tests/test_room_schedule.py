@@ -350,3 +350,30 @@ class TestMeasuredDemolitionLine:
         assert [(i.name, i.value, i.unit) for i in section.measure_items] == [
             ("Demolish walls shown on the demolition plan", 206.9, "m2")
         ]
+
+
+class TestMeasuredLengthBasisInTheModelContext:
+    def test_the_model_is_told_how_a_dashed_length_was_arrived_at(self):
+        base = {
+            "label": "Demolition",
+            "length_m": 144.1,
+            "scale": "1:50",
+            "scale_verified": True,
+            "source_page": 3,
+            "source_file": "p.pdf",
+        }
+        outline = _build_user_content(
+            {"rooms": [], "measurements": [{**base, "basis": "outline"}]}
+        )
+        dashes = _build_user_content(
+            {"rooms": [], "measurements": [{**base, "basis": "dashes_only"}]}
+        )
+        line = _build_user_content(
+            {"rooms": [], "measurements": [{**base, "basis": "line"}]}
+        )
+        assert "outline estimated from the dashes and the key's dash pattern" in outline
+        assert (
+            "drawn dashes only: the gaps are not counted, so the real outline is longer"
+            in dashes
+        )
+        assert "(page 3 of p.pdf)" in line

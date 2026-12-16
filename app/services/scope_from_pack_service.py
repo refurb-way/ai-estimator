@@ -178,9 +178,13 @@ def _build_user_content(pack: dict) -> str:
                 if m.get("scale_verified", True)
                 else ", scale not checked against the sheet size"
             )
+            basis = {
+                "outline": ", outline estimated from the dashes and the key's dash pattern",
+                "dashes_only": ", drawn dashes only: the gaps are not counted, so the real outline is longer",
+            }.get(m.get("basis") or "", "")
             parts.append(
                 f"  {m['label']}: {length} m at {m.get('scale', '')}"
-                f" (page {m.get('source_page', '?')} of {m.get('source_file', '')}{checked})"
+                f" (page {m.get('source_page', '?')} of {m.get('source_file', '')}{basis}{checked})"
             )
 
     work_items = pack.get("work_items") or []
