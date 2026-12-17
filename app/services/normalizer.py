@@ -103,6 +103,12 @@ _TOKEN_ALIASES = {
     "rafters": "rafter",
     "windows": "window",
     "throughout": "all",
+    "stripping": "strip",
+    "stripped": "strip",
+    "removing": "remove",
+    "removed": "remove",
+    "demolishing": "demolish",
+    "demolished": "demolish",
 }
 
 _PHRASE_ALIASES = {
@@ -111,6 +117,10 @@ _PHRASE_ALIASES = {
     "heating plant": "boiler",
     "supply & fit": "install",
     "supply and fit": "install",
+    "temporary support": "propping",
+    "temporary works": "propping",
+    "down pipe": "downpipe",
+    "down pipes": "downpipe",
     "take out": "remove",
     "tear out": "remove",
     "rip out": "remove",
@@ -150,12 +160,20 @@ _TOKEN_EQUIVALENCE_GROUPS = (
     {"change", "replace", "swap", "renew"},
     {"worktop", "countertop", "counter"},
     {"external", "outside", "exterior"},
+    # Groundworks, drainage and roof drainage: how a site engineer writes it against how the catalogue names it.
+    {"drain", "drainage", "foul", "sewer", "gulley", "gully"},
+    {"trench", "trenching", "excavate", "excavation", "dig"},
+    {"gutter", "guttering", "downpipe", "rainwater", "rwp"},
+    {"prop", "propping", "shoring", "needling"},
+    {"flashing", "abutment"},
 )
 
 _TOKEN_EXPANSIONS: dict[str, set[str]] = {}
 for group in _TOKEN_EQUIVALENCE_GROUPS:
     for token in group:
-        _TOKEN_EXPANSIONS[token] = group - {token}
+        # A word that sits in several groups ("plaster", "wc", "worktop") keeps what every group says about it; the
+        # last group used to replace the earlier ones.
+        _TOKEN_EXPANSIONS.setdefault(token, set()).update(group - {token})
 
 _ACTION_PREFIXES = (
     "strip out",
