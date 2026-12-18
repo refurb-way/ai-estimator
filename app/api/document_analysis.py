@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
@@ -62,6 +63,25 @@ class EnrichPageResponse(BaseModel):
 # The ceiling bounds and the check live in services/room_schedule.py (the scope text reads them back too).
 
 
+_LENGTH_UNITS = {"mm": 0.001, "cm": 0.01, "m": 1.0}
+_LENGTH_RE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*(mm|cm|m)?\s*$", re.IGNORECASE)
+
+
+def _metres(value) -> float | None:
+    """A length the model wrote into a numeric field, in metres. It sometimes writes text there ("300mm", or a scale
+    note such as "1:50 @ A1"): a plain length with a unit is converted, anything else is left out, so one bad value
+    never loses the whole page."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int | float):
+        return float(value) if value > 0 else None
+    match = _LENGTH_RE.match(value) if isinstance(value, str) else None
+    if not match:
+        return None
+    number = float(match.group(1)) * _LENGTH_UNITS[(match.group(2) or "m").lower()]
+    return round(number, 4) if number > 0 else None
+
+
 def _coerce_rooms(raw: list) -> list[EnrichedRoom]:
     rooms: list[EnrichedRoom] = []
     for item in raw or []:
@@ -70,9 +90,9 @@ def _coerce_rooms(raw: list) -> list[EnrichedRoom]:
         rooms.append(
             EnrichedRoom(
                 name=str(item.get("name", "")).strip(),
-                floor_level=item.get("floor_level") or None,
-                width_m=item.get("width_m") or None,
-                length_m=item.get("length_m") or None,
+                floor_level=str(item.get("floor_level") or "").strip() or None,
+                width_m=_metres(item.get("width_m")),
+                length_m=_metres(item.get("length_m")),
                 ceiling_height_m=plausible_ceiling_height(item.get("ceiling_height_m")),
             )
         )
@@ -87,8 +107,8 @@ def _coerce_dimensions(raw: list) -> list[EnrichedDimension]:
         dims.append(
             EnrichedDimension(
                 element=str(item.get("element", "")).strip(),
-                width_m=item.get("width_m") or None,
-                length_m=item.get("length_m") or None,
+                width_m=_metres(item.get("width_m")),
+                length_m=_metres(item.get("length_m")),
             )
         )
     return [d for d in dims if d.element]
@@ -205,7 +225,9 @@ def generate_scope(
     result = generate_scope_from_context_pack(payload.context_pack_json)
     return GenerateScopeResponse(
         scope_text=result.get("scope_text", ""),
-        sections=[ScopeSection(**s) for s in result.get("sections", []) if isinstance(s, dict)],
+        sections=[
+            ScopeSection(**s) for s in result.get("sections", []) if isinstance(s, dict)
+        ],
         model_name=result.get("model_name", ""),
         usage=result.get("usage"),
     )
@@ -225,17 +247,17 @@ def enrich_page(
         existing_notes=payload.existing_notes,
     )
     return EnrichPageResponse(
-        page_type=raw.get("page_type", "other"),
+        page_type=str(raw.get("page_type") or "other"),
         description=str(raw.get("description") or ""),
         rooms=_coerce_rooms(raw.get("rooms", [])),
         dimensions=_coerce_dimensions(raw.get("dimensions", [])),
         work_items=_coerce_work_items(raw.get("work_items", [])),
-        structural_notes=[str(n) for n in raw.get("structural_notes", []) if n],
-        uncertainties=[str(u) for u in raw.get("uncertainties", []) if u],
+        structural_notes=[str(n) for n in raw.get("structural_notes") or [] if n],
+        uncertainties=[str(u) for u in raw.get("uncertainties") or [] if u],
         model_name=raw.get("model_name", ""),
         used_vision=raw.get("used_vision", False),
         fallback_reason=raw.get("fallback_reason"),
         usage=raw.get("usage"),
-        document_subtype=raw.get("document_subtype", "other"),
+        document_subtype=str(raw.get("document_subtype") or "other"),
         classification_confidence=raw.get("classification_confidence", 0.0),
     )
