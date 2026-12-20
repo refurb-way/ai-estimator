@@ -31,6 +31,28 @@ class TestClassifier:
             openai_error(openai.RateLimitError, 429, "insufficient_quota")
         )
 
+    def test_the_providers_credit_balance_exhausted_answer_is_an_account_problem(self):
+        """Production, 20 Dec 2026: the provider's body was type insufficient_quota with code credit_balance_exhausted.
+        The classifier only knew the old code, so every attempt was retried for about two minutes and the person got a 504."""
+        request = httpx.Request("POST", "https://api.openai.com/v1/responses")
+        response = httpx.Response(429, request=request)
+        body = {
+            "error": {
+                "message": "You have no credits remaining.",
+                "type": "insufficient_quota",
+                "param": None,
+                "code": "credit_balance_exhausted",
+            }
+        }
+        assert is_account_problem(
+            openai.RateLimitError("no credits", response=response, body=body)
+        )
+        # Whatever the code is called next month, the type still says it.
+        body["error"]["code"] = "something_new"
+        assert is_account_problem(
+            openai.RateLimitError("no credits", response=response, body=body)
+        )
+
     def test_a_bad_or_revoked_key_and_a_missing_permission_are_account_problems(self):
         assert is_account_problem(
             openai_error(openai.AuthenticationError, 401, "invalid_api_key")

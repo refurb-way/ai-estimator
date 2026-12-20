@@ -11,8 +11,11 @@ ACCOUNT_ERROR_CODES = {
     "insufficient_quota",
     "billing_not_active",
     "billing_hard_limit_reached",
+    "credit_balance_exhausted",  # what the provider answered on 20 Dec 2026 when the prepaid credits ran out
     "invalid_api_key",
 }
+# The provider's own error "type" says the same thing whatever the code is called this month.
+ACCOUNT_ERROR_TYPES = {"insufficient_quota"}
 
 USER_MESSAGE = (
     "The AI service cannot be used right now (its provider account has a problem). Nothing was changed. "
@@ -38,6 +41,15 @@ def _error_code(exc: BaseException) -> str:
     return ""
 
 
+def _error_type(exc: BaseException) -> str:
+    body = getattr(exc, "body", None)
+    if isinstance(body, dict):
+        inner = body.get("error", body)
+        if isinstance(inner, dict) and isinstance(inner.get("type"), str):
+            return inner["type"]
+    return ""
+
+
 def is_account_problem(exc: BaseException | None) -> bool:
     """True for a refusal that retrying cannot fix: no credits, a bad or revoked key, no permission."""
     seen = 0
@@ -48,6 +60,8 @@ def is_account_problem(exc: BaseException | None) -> bool:
         if name == "RateLimitError" and _error_code(exc) in ACCOUNT_ERROR_CODES:
             return True  # a plain rate limit (too many requests a minute) is transient; a spent balance is not
         if _error_code(exc) in ACCOUNT_ERROR_CODES:
+            return True
+        if name == "RateLimitError" and _error_type(exc) in ACCOUNT_ERROR_TYPES:
             return True
         exc = exc.__cause__ or exc.__context__
         seen += 1
