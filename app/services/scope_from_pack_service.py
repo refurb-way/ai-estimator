@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 from time import perf_counter
 
+from app.services.llm_params import llm_kwargs
 from app.config import settings
 from app.services.room_schedule import (
     append_room_schedule,
@@ -86,7 +87,7 @@ def generate_scope_from_context_pack(context_pack: dict) -> dict:
     if not settings.openai_api_key:
         return {"scope_text": _fallback_scope(context_pack), "model_name": "fallback"}
 
-    model = settings.openai_intake_model or "gpt-4o"
+    model = settings.openai_intake_model or "gpt-6-luna"
 
     user_content = _build_user_content(context_pack)
 
@@ -109,8 +110,7 @@ def generate_scope_from_context_pack(context_pack: dict) -> dict:
                 {"role": "user", "content": user_content},
             ],
             response_format={"type": "json_object"},
-            temperature=0.2,
-            max_tokens=2000,
+            **llm_kwargs(model, temperature=0.2, max_tokens=2000),
         )
         latency_ms = int((perf_counter() - started_at) * 1000)
         raw = (response.choices[0].message.content or "").strip()

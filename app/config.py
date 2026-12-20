@@ -39,9 +39,9 @@ def get_settings() -> Settings:
         app_port=int(os.getenv("APP_PORT", "8001")),
         openai_api_key=os.getenv("OPENAI_API_KEY", ""),
         openai_model=os.getenv("OPENAI_MODEL", ""),
-        openai_intake_model=os.getenv("OPENAI_INTAKE_MODEL", "gpt-4o"),
-        openai_intake_fast_model=os.getenv("OPENAI_INTAKE_FAST_MODEL", "gpt-4o"),
-        openai_whisper_model=os.getenv("OPENAI_WHISPER_MODEL", "whisper-1"),
+        openai_intake_model=os.getenv("OPENAI_INTAKE_MODEL", "gpt-6-luna"),
+        openai_intake_fast_model=os.getenv("OPENAI_INTAKE_FAST_MODEL", "gpt-6-luna"),
+        openai_whisper_model=os.getenv("OPENAI_WHISPER_MODEL", "gpt-transcribe"),
         openai_timeout_seconds=float(os.getenv("OPENAI_TIMEOUT_SECONDS", "45")),
         openai_request_max_attempts=max(
             int(os.getenv("OPENAI_REQUEST_MAX_ATTEMPTS", "2")), 1

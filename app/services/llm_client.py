@@ -5,6 +5,7 @@ from time import sleep
 from time import perf_counter
 from typing import TYPE_CHECKING
 
+from app.services.llm_params import cached_tokens_of, llm_kwargs
 from app.config import settings
 from app.schemas import CandidateRow
 from app.schemas import LLMPreviewOutput
@@ -122,7 +123,7 @@ class LLMClient:
                     model=self.model,
                     input=messages,
                     text_format=LLMPreviewOutput,
-                    temperature=temperature,
+                    **llm_kwargs(self.model, api="responses", temperature=temperature),
                 )
                 parsed = getattr(response, "output_parsed", None)
                 if parsed is None:
@@ -143,6 +144,7 @@ class LLMClient:
                         "total_tokens": getattr(usage, "total_tokens", 0)
                         if usage
                         else 0,
+                        "cached_tokens": cached_tokens_of(usage),
                     },
                 }
 
@@ -156,7 +158,7 @@ class LLMClient:
                 model=self.model,
                 messages=messages,
                 response_format=LLMPreviewOutput,
-                temperature=temperature,
+                **llm_kwargs(self.model, temperature=temperature),
             )
             parsed = response.choices[0].message.parsed if response.choices else None
             if parsed is None:
@@ -173,6 +175,7 @@ class LLMClient:
                     if usage
                     else 0,
                     "total_tokens": getattr(usage, "total_tokens", 0) if usage else 0,
+                    "cached_tokens": cached_tokens_of(usage),
                 },
             }
         except LLMStructuredOutputError:
@@ -219,12 +222,15 @@ class LLMClient:
                     prompt_tokens = usage.get("prompt_tokens", 0)
                     completion_tokens = usage.get("completion_tokens", 0)
                     total_tokens = usage.get("total_tokens", 0)
+                    cached_tokens = usage.get("cached_tokens", 0)
                     logger.info(
                         "LLM preview completed model=%s latency=%dms "
-                        "prompt_tokens=%s completion_tokens=%s total_tokens=%s attempt=%d",
+                        "prompt_tokens=%s cached_tokens=%s completion_tokens=%s "
+                        "total_tokens=%s attempt=%d",
                         self.model,
                         latency_ms,
                         prompt_tokens,
+                        cached_tokens,
                         completion_tokens,
                         total_tokens,
                         attempt_number,

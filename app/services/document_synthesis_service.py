@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 from time import perf_counter
 
+from app.services.llm_params import llm_kwargs
 from app.config import settings
 
 logger = logging.getLogger(__name__)
@@ -146,7 +147,7 @@ def synthesize_document_to_markdown(*, page_bundles: list[dict]) -> dict:
     if not page_bundles:
         return {"markdown": "", "model_name": ""}
 
-    model = settings.openai_intake_model or "gpt-4o"
+    model = settings.openai_intake_model or "gpt-6-luna"
 
     input_text = _build_input_text(page_bundles)
 
@@ -166,7 +167,7 @@ def synthesize_document_to_markdown(*, page_bundles: list[dict]) -> dict:
                 {"role": "system", "content": _SYNTHESIS_SYSTEM_PROMPT},
                 {"role": "user", "content": input_text},
             ],
-            max_tokens=16000,
+            **llm_kwargs(model, max_tokens=16000),
         )
         latency_ms = int((perf_counter() - started_at) * 1000)
         raw_usage = response.usage

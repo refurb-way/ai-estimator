@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 import re
 
+from app.services.llm_params import LIGHT_EFFORT, llm_kwargs
 from app.config import settings
 from app.schemas import ClientTextRequest, ClientTextResponse, LLMClientTextOutput
 from app.services.retry import call_with_request_retries
@@ -203,14 +204,14 @@ def _llm_text(request: ClientTextRequest) -> str:
                 model=settings.openai_model,
                 input=messages,
                 text_format=LLMClientTextOutput,
-                temperature=0.3,
+                **llm_kwargs(settings.openai_model, api="responses", temperature=0.3, effort=LIGHT_EFFORT),
             )
             return getattr(response, "output_parsed", None)
         response = client.beta.chat.completions.parse(
             model=settings.openai_model,
             messages=messages,
             response_format=LLMClientTextOutput,
-            temperature=0.3,
+            **llm_kwargs(settings.openai_model, temperature=0.3, effort=LIGHT_EFFORT),
         )
         return response.choices[0].message.parsed if response.choices else None
 
