@@ -79,6 +79,20 @@ class TestClassifier:
 
 
 class TestNoRetriesWhenTheAccountIsUnusable:
+    def test_the_sdk_does_not_retry_inside_the_preview_clients_own_attempts(self):
+        llm_client, _ = _live()
+        fake_settings = mock.Mock(
+            openai_api_key="sk-test",
+            openai_model="test-model",
+            openai_timeout_seconds=45.0,
+        )
+        with (
+            mock.patch.object(llm_client, "settings", fake_settings),
+            mock.patch("openai.OpenAI") as sdk,
+        ):
+            llm_client.LLMClient()
+        assert sdk.call_args.kwargs["max_retries"] == 0
+
     def test_the_preview_client_stops_after_one_attempt_and_says_why(self):
         llm_client, _ = _live()
         client = llm_client.LLMClient()

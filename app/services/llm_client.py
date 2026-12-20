@@ -39,10 +39,13 @@ class LLMClient:
         if self.enabled:
             from openai import OpenAI
 
+            # No retries inside the SDK: preview_match has its own attempts (and tells a spent balance, which no retry
+            # fixes, from a busy moment). With both, one refused call waited out the SDK's backoff on every attempt,
+            # more than the proxy's 24 seconds, so the person got a 504 instead of the quick "AI unavailable" answer.
             self.client = OpenAI(
                 api_key=settings.openai_api_key,
                 timeout=settings.openai_timeout_seconds,
-                max_retries=3,
+                max_retries=0,
             )
 
     def is_enabled(self) -> bool:
