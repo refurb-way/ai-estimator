@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, Field
 
+from app.services.llm_params import LIGHT_EFFORT, llm_kwargs
 from app.config import settings
 
 if TYPE_CHECKING:
@@ -164,7 +165,7 @@ class RenovationRecommendationsService:
                 model=self.model,
                 input=messages,
                 text_format=_LLMRecommendationsOutput,
-                temperature=0.4,
+                **llm_kwargs(self.model, api="responses", temperature=0.4, effort=LIGHT_EFFORT),
             )
             parsed = getattr(response, "output_parsed", None)
         else:
@@ -174,7 +175,7 @@ class RenovationRecommendationsService:
                 model=self.model,
                 messages=messages,
                 response_format=_LLMRecommendationsOutput,
-                temperature=0.4,
+                **llm_kwargs(self.model, temperature=0.4, effort=LIGHT_EFFORT),
             )
             parsed = response.choices[0].message.parsed if response.choices else None
 

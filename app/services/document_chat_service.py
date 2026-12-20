@@ -5,6 +5,7 @@ import logging
 import re
 from time import perf_counter
 
+from app.services.llm_params import LIGHT_EFFORT, llm_kwargs
 from app.config import settings
 
 logger = logging.getLogger(__name__)
@@ -86,7 +87,7 @@ def _summarise_turns(turns: list[dict], client: object, model: str) -> str:
                 },
                 {"role": "user", "content": text},
             ],
-            max_tokens=400,
+            **llm_kwargs(model, max_tokens=400, effort=LIGHT_EFFORT),
         )
         return resp.choices[0].message.content.strip()
     except Exception as exc:
@@ -121,7 +122,7 @@ def chat_about_document(
             "usage": None,
         }
 
-    model = settings.openai_intake_fast_model or "gpt-4o-mini"
+    model = settings.openai_intake_fast_model or "gpt-6-luna"
 
     try:
         from openai import OpenAI
@@ -177,7 +178,7 @@ def chat_about_document(
             model=model,
             response_format={"type": "json_object"},
             messages=messages,
-            max_tokens=4000,
+            **llm_kwargs(model, max_tokens=4000, effort=LIGHT_EFFORT),
         )
         latency_ms = int((perf_counter() - started_at) * 1000)
 

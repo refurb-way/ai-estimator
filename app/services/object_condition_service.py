@@ -6,6 +6,7 @@ from time import perf_counter
 
 from pydantic import BaseModel, Field
 
+from app.services.llm_params import LIGHT_EFFORT, llm_kwargs
 from app.config import settings
 
 logger = logging.getLogger(__name__)
@@ -130,7 +131,7 @@ def _build_batch_user_content(request: ObjectConditionBatchRequest) -> list[dict
 class ObjectConditionService:
     def __init__(self) -> None:
         self.enabled = bool(settings.openai_api_key)
-        self.model = settings.openai_intake_fast_model or "gpt-4o-mini"
+        self.model = settings.openai_intake_fast_model or "gpt-6-luna"
         # Dedup within a single batch: identical category + near-identical dimensions is treated as
         # "probably the same kind of item" (e.g. two scanned dining chairs) — assessed once, the result
         # copied to every matching item, rather than paying for N near-identical vision calls. Keyed by
@@ -218,7 +219,7 @@ class ObjectConditionService:
                 {"role": "system", "content": _SYSTEM_PROMPT},
                 {"role": "user", "content": _build_batch_user_content(trimmed_request)},
             ],
-            max_tokens=200 * len(items_to_send) + 100,
+            **llm_kwargs(self.model, max_tokens=200 * len(items_to_send) + 100, effort=LIGHT_EFFORT),
         )
         latency_ms = int((perf_counter() - started_at) * 1000)
         cached_tokens = 0

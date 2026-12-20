@@ -4,6 +4,7 @@ import logging
 import re
 from time import perf_counter
 
+from app.services.llm_params import llm_kwargs
 from app.config import settings
 from app.schemas import (
     BatchCorrectionsRequest,
@@ -319,14 +320,14 @@ def _llm_parse(request: BatchCorrectionsRequest) -> BatchCorrectionsResponse:
                 model=model,
                 input=messages,
                 text_format=LLMBatchCorrectionsOutput,
-                temperature=0,
+                **llm_kwargs(model, api="responses", temperature=0),
             )
             return getattr(response, "output_parsed", None)
         response = client.beta.chat.completions.parse(
             model=model,
             messages=messages,
             response_format=LLMBatchCorrectionsOutput,
-            temperature=0,
+            **llm_kwargs(model, temperature=0),
         )
         return response.choices[0].message.parsed if response.choices else None
 

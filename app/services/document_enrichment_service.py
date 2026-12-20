@@ -5,6 +5,7 @@ import logging
 import re
 from time import perf_counter
 
+from app.services.llm_params import LIGHT_EFFORT, llm_kwargs
 from app.config import settings
 
 logger = logging.getLogger(__name__)
@@ -340,7 +341,7 @@ def enrich_page_with_vision(
     if not settings.openai_api_key:
         return _fallback("OpenAI not configured.")
 
-    model = settings.openai_intake_fast_model or "gpt-4o-mini"
+    model = settings.openai_intake_fast_model or "gpt-6-luna"
 
     prompt_text = _select_prompt(page_type)
 
@@ -389,7 +390,7 @@ def enrich_page_with_vision(
                     ],
                 }
             ],
-            max_tokens=4096,
+            **llm_kwargs(model, max_tokens=4096, effort=LIGHT_EFFORT),
         )
 
         latency_ms = int((perf_counter() - started_at) * 1000)

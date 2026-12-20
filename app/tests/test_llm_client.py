@@ -151,6 +151,7 @@ class TestRequestStructuredPreview:
             "prompt_tokens": 100,
             "completion_tokens": 50,
             "total_tokens": 150,
+            "cached_tokens": 0,
         }
         fake_client.responses.parse.assert_called_once()
         _, kwargs = fake_client.responses.parse.call_args
