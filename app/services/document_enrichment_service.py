@@ -6,6 +6,7 @@ import re
 from time import perf_counter
 
 from app.services.llm_params import LIGHT_EFFORT, llm_kwargs
+from app.services.llm_usage import log_llm_usage
 from app.config import settings
 
 logger = logging.getLogger(__name__)
@@ -395,6 +396,7 @@ def enrich_page_with_vision(
 
         latency_ms = int((perf_counter() - started_at) * 1000)
         raw_usage = response.usage
+        log_llm_usage("document_enrichment", raw_usage)
         usage = (
             {
                 "prompt_tokens": raw_usage.prompt_tokens,

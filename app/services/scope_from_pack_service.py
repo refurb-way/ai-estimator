@@ -4,6 +4,7 @@ import logging
 from time import perf_counter
 
 from app.services.llm_params import llm_kwargs
+from app.services.llm_usage import log_llm_usage
 from app.config import settings
 from app.services.room_schedule import (
     append_room_schedule,
@@ -115,6 +116,7 @@ def generate_scope_from_context_pack(context_pack: dict) -> dict:
         latency_ms = int((perf_counter() - started_at) * 1000)
         raw = (response.choices[0].message.content or "").strip()
         usage = response.usage
+        log_llm_usage("scope_from_pack", usage)
         logger.info(
             "generate_scope_from_pack model=%s latency=%dms prompt=%d completion=%d",
             model,

@@ -4,6 +4,7 @@ import logging
 from time import perf_counter
 
 from app.services.llm_params import llm_kwargs
+from app.services.llm_usage import log_llm_usage
 from app.config import settings
 
 logger = logging.getLogger(__name__)
@@ -171,6 +172,7 @@ def synthesize_document_to_markdown(*, page_bundles: list[dict]) -> dict:
         )
         latency_ms = int((perf_counter() - started_at) * 1000)
         raw_usage = response.usage
+        log_llm_usage("document_synthesis", raw_usage)
         usage = (
             {
                 "prompt_tokens": raw_usage.prompt_tokens,

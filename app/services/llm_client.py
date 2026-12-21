@@ -6,6 +6,7 @@ from time import perf_counter
 from typing import TYPE_CHECKING
 
 from app.services.llm_params import cached_tokens_of, llm_kwargs
+from app.services.llm_usage import log_llm_usage
 from app.config import settings
 from app.schemas import CandidateRow
 from app.schemas import LLMPreviewOutput
@@ -131,6 +132,7 @@ class LLMClient:
                         "Model returned no parsed structured output."
                     )
                 usage = getattr(response, "usage", None)
+                log_llm_usage("ai_fill_preview", usage)
                 return parsed, {
                     "llm_latency_ms": int((perf_counter() - started_at) * 1000),
                     "structured_output_mode": "responses.parse",
@@ -166,6 +168,7 @@ class LLMClient:
                     "Model returned no parsed structured output."
                 )
             usage = getattr(response, "usage", None)
+            log_llm_usage("ai_fill_preview", usage)
             return parsed, {
                 "llm_latency_ms": int((perf_counter() - started_at) * 1000),
                 "structured_output_mode": "chat.completions.parse",
