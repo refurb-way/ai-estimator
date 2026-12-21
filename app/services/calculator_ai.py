@@ -30,6 +30,7 @@ from app.schemas import (
     LLMCalculatorExplainOutput,
     LLMCalculatorParseOutput,
 )
+from app.services.llm_params import LIGHT_EFFORT, llm_kwargs
 
 logger = logging.getLogger(__name__)
 
@@ -523,6 +524,7 @@ def parse_project(text: str) -> CalculatorParseResponse:
                 {"role": "user", "content": text},
             ],
             response_format=LLMCalculatorParseOutput,
+            **llm_kwargs(settings.openai_model, effort=LIGHT_EFFORT),
         )
         parsed = completion.choices[0].message.parsed
         if parsed is None:
@@ -660,6 +662,7 @@ def explain_estimate(req: CalculatorExplainRequest) -> CalculatorExplainResponse
                 {"role": "user", "content": _dump_context(context)},
             ],
             response_format=LLMCalculatorExplainOutput,
+            **llm_kwargs(settings.openai_model, effort=LIGHT_EFFORT),
         )
         parsed = completion.choices[0].message.parsed
         if parsed is None:
@@ -878,6 +881,7 @@ def ask_project(req: CalculatorAskRequest) -> CalculatorAskResponse:
                 },
             ],
             response_format=LLMCalculatorAskOutput,
+            **llm_kwargs(settings.openai_model, effort=LIGHT_EFFORT),
         )
         parsed = completion.choices[0].message.parsed
         if parsed is None:
