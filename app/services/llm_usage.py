@@ -8,9 +8,34 @@ here: they change, and are checked against the provider's price list when the re
 from __future__ import annotations
 
 import logging
+import sys
 from typing import Any
 
 logger = logging.getLogger("llm_usage")
+# The service sets up no logging of its own, so INFO lines of the application are dropped. This one logger gets a
+# handler on stdout (where the host collects logs) and nothing else changes.
+logger.setLevel(logging.INFO)
+
+
+class _StdoutHandler(logging.StreamHandler):
+    """Writes to whatever sys.stdout is at the moment of writing."""
+
+    def __init__(self) -> None:
+        super().__init__(sys.stdout)
+
+    @property
+    def stream(self):  # type: ignore[override]
+        return sys.stdout
+
+    @stream.setter
+    def stream(self, _value) -> None:
+        pass
+
+
+if not any(isinstance(h, _StdoutHandler) for h in logger.handlers):
+    _handler = _StdoutHandler()
+    _handler.setFormatter(logging.Formatter("%(message)s"))
+    logger.addHandler(_handler)
 
 
 def _int(value: Any) -> int:

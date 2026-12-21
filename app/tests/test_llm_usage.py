@@ -52,3 +52,8 @@ def test_missing_usage_or_odd_objects_never_raise(caplog):
         log_llm_usage("x", object())
         log_llm_usage("x", NS(prompt_tokens="many"))
     assert "label=x prompt=0 cached=0" in caplog.text
+
+
+def test_the_usage_lines_reach_stdout_although_the_service_configures_no_logging(capsys):
+    log_llm_usage("ai_fill_preview", _chat_usage())
+    assert "llm_usage label=ai_fill_preview prompt=1610 cached=1514" in capsys.readouterr().out
