@@ -71,3 +71,27 @@ def test_resolve_client_cost_per_unit_falls_back_when_flagged_but_rate_missing()
         work_qty_for_norm=1,
     )
     assert result == 20.4
+
+
+def test_calculator_model_calls_use_the_light_reasoning_effort_on_gpt6():
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock, patch
+
+    from app.services import calculator_ai
+
+    fake_client = MagicMock()
+    fake_client.beta.chat.completions.parse.return_value = SimpleNamespace(
+        choices=[SimpleNamespace(message=SimpleNamespace(parsed=None))]
+    )
+    fake_settings = SimpleNamespace(openai_api_key="sk-test", openai_model="gpt-6-luna")
+
+    with (
+        patch.object(calculator_ai, "settings", fake_settings),
+        patch.object(calculator_ai, "_openai_client", return_value=fake_client),
+    ):
+        calculator_ai.parse_project("extend the kitchen by 20 square metres")
+
+    kwargs = fake_client.beta.chat.completions.parse.call_args.kwargs
+    assert kwargs["model"] == "gpt-6-luna"
+    assert kwargs["reasoning_effort"] == calculator_ai.LIGHT_EFFORT
+    assert "temperature" not in kwargs
