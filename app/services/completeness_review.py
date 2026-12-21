@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from time import perf_counter
 
 from app.services.llm_params import llm_kwargs
+from app.services.llm_usage import log_llm_usage
 from app.config import settings
 from app.schemas import (
     CompletenessFinding,
@@ -280,6 +281,7 @@ def _llm_findings(
                 text_format=LLMCompletenessOutput,
                 **llm_kwargs(settings.openai_model, api="responses", temperature=0),
             )
+            log_llm_usage("completeness_review", getattr(response, "usage", None))
             return getattr(response, "output_parsed", None)
         response = client.beta.chat.completions.parse(
             model=settings.openai_model,
@@ -287,6 +289,7 @@ def _llm_findings(
             response_format=LLMCompletenessOutput,
             **llm_kwargs(settings.openai_model, temperature=0),
         )
+        log_llm_usage("completeness_review", getattr(response, "usage", None))
         return response.choices[0].message.parsed if response.choices else None
 
     parsed = call_with_request_retries(_call, label="completeness review LLM")
