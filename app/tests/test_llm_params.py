@@ -47,3 +47,11 @@ def test_cached_tokens_reads_both_usage_shapes():
     assert cached_tokens_of(resp) == 1024
     assert cached_tokens_of(None) == 0
     assert cached_tokens_of(SimpleNamespace()) == 0
+
+
+def test_ai_fill_match_call_uses_low_effort_so_a_big_pack_answers_inside_the_proxy_limit():
+    from app.services import llm_params
+
+    assert llm_params.PREVIEW_EFFORT == "low"
+    assert llm_params.llm_kwargs("gpt-6-luna", effort=llm_params.PREVIEW_EFFORT)["reasoning_effort"] == "low"
+    assert "reasoning_effort" not in llm_params.llm_kwargs("gpt-4o", effort=llm_params.PREVIEW_EFFORT)

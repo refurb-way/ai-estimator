@@ -37,6 +37,13 @@ REASONING_HEADROOM_TOKENS = 4000
 LIGHT_EFFORT = os.getenv("OPENAI_REASONING_EFFORT_LIGHT", "low")
 
 
+# Effort for the AI Fill match call. The model default ("medium") answered a drawing pack's draft (34k-token prompt) in
+# 29 s, which the web proxy in front of the app (about 26 s) turns into a 504 and an empty draft; "low" took 17-20 s and
+# matched no fewer works (library eval 42/45 against 41/45 at the default). Set the variable to an empty string to go
+# back to the model default.
+PREVIEW_EFFORT = os.getenv("OPENAI_REASONING_EFFORT_PREVIEW", "low") or None
+
+
 def is_reasoning_model(model: str | None) -> bool:
     return bool(model) and model.lower().startswith(_REASONING_PREFIXES)
 

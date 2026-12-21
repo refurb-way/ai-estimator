@@ -5,6 +5,7 @@ from time import sleep
 from time import perf_counter
 from typing import TYPE_CHECKING
 
+from app.services import llm_params
 from app.services.llm_params import cached_tokens_of, llm_kwargs
 from app.services.llm_usage import log_llm_usage
 from app.config import settings
@@ -124,7 +125,12 @@ class LLMClient:
                     model=self.model,
                     input=messages,
                     text_format=LLMPreviewOutput,
-                    **llm_kwargs(self.model, api="responses", temperature=temperature),
+                    **llm_kwargs(
+                        self.model,
+                        api="responses",
+                        temperature=temperature,
+                        effort=llm_params.PREVIEW_EFFORT,
+                    ),
                 )
                 parsed = getattr(response, "output_parsed", None)
                 if parsed is None:
@@ -160,7 +166,11 @@ class LLMClient:
                 model=self.model,
                 messages=messages,
                 response_format=LLMPreviewOutput,
-                **llm_kwargs(self.model, temperature=temperature),
+                **llm_kwargs(
+                    self.model,
+                    temperature=temperature,
+                    effort=llm_params.PREVIEW_EFFORT,
+                ),
             )
             parsed = response.choices[0].message.parsed if response.choices else None
             if parsed is None:
