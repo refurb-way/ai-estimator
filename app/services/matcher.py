@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from difflib import SequenceMatcher
+from concurrent.futures import ThreadPoolExecutor
 import logging
+import os
 import random
 import re
 
@@ -10,6 +12,7 @@ from app.config import settings
 from app.schemas import (
     CandidateRow,
     CatalogContext,
+    LLMPreviewOutput,
     CustomPricedRow,
     PreviewAssumption,
     PreviewCoveragePrompt,
@@ -1873,10 +1876,109 @@ def _generate_mock_preview(request: PreviewRequest) -> PreviewResponse:
     )
 
 
-def _generate_llm_preview(
-    request: PreviewRequest, client: LLMClient
-) -> PreviewResponse:
-    source_prompt, extracted_scope, input_mode = _resolve_preview_input(request)
+PREVIEW_BATCH_LINES = max(int(os.getenv("PREVIEW_BATCH_LINES", "5")), 0)  # 0 = one call for the whole scope
+PREVIEW_BATCH_MIN_LINES = 8  # a scope shorter than this stays in one call
+PREVIEW_BATCH_WORKERS = 6
+_BATCH_BULLET = re.compile(r"^\s*(?:[-*\u2022]|\d+[.)])\s+\S")
+_BATCH_HEADING_LIMIT = 1200
+
+
+def split_scope_into_batches(
+    source_prompt: str, per_batch: int, min_lines: int
+) -> list[str]:
+    """Cut a scope written one work per line into pieces of at most `per_batch` lines.
+
+    Each piece keeps the heading lines that stood above its lines, so "KITCHEN:" still reads as the room. A prompt
+    that is not a list (a paragraph, a few lines) comes back whole.
+    """
+    lines = source_prompt.splitlines()
+    bullets = sum(1 for line in lines if _BATCH_BULLET.match(line))
+    if per_batch <= 0 or bullets < min_lines:
+        return [source_prompt]
+
+    batches: list[str] = []
+    heading: list[str] = []
+    pending: list[str] = []  # non-bullet lines seen since the last bullet
+    current: list[str] = []
+    count = 0
+    seen_bullet = False
+
+    def flush() -> None:
+        nonlocal current, count
+        if current:
+            batches.append("\n".join(current))
+        current = []
+        count = 0
+
+    for line in lines:
+        if _BATCH_BULLET.match(line):
+            heading_lines = [text for text in pending if text.strip()]
+            pending = []
+            if heading_lines:
+                # new heading above this bullet: a new piece
+                flush()
+                heading = heading_lines
+            if count >= per_batch:
+                flush()
+            if not current:
+                head_text = "\n".join(heading)
+                if len(head_text) > _BATCH_HEADING_LIMIT:
+                    head_text = head_text[-_BATCH_HEADING_LIMIT:]
+                if head_text:
+                    current.append(head_text)
+            current.append(line)
+            count += 1
+            seen_bullet = True
+        elif seen_bullet and line[:1].isspace() and line.strip() and not pending:
+            current.append(line)  # a wrapped continuation of the bullet above
+        else:
+            pending.append(line)
+    if pending and seen_bullet:
+        tail = [text for text in pending if text.strip()]
+        if tail and current:
+            current.append("\n".join(tail))
+    flush()
+    return batches or [source_prompt]
+
+
+def _merge_batch_results(parts):
+    """Put the answers of the pieces together as one answer; the shortlists and notes are unions."""
+    matched: list = []
+    unmatched: list = []
+    assumptions: list = []
+    shortlist: list = []
+    seen_candidates: set[str] = set()
+    budget_assumptions: list = []
+    accepted_examples = parts[0][2] if parts else []
+    for llm_output, part_shortlist, _examples, part_budget in parts:
+        matched.extend(llm_output.matched_rows)
+        unmatched.extend(llm_output.unmatched_items)
+        for assumption in llm_output.assumptions:
+            if assumption.text not in {item.text for item in assumptions}:
+                assumptions.append(assumption)
+        for row in part_shortlist:
+            if row.INSIDEQUOTESGUID not in seen_candidates:
+                seen_candidates.add(row.INSIDEQUOTESGUID)
+                shortlist.append(row)
+        for assumption in part_budget:
+            if assumption.text not in {item.text for item in budget_assumptions}:
+                budget_assumptions.append(assumption)
+    merged = LLMPreviewOutput(
+        matched_rows=matched, unmatched_items=unmatched, assumptions=assumptions
+    )
+    return merged, shortlist, accepted_examples, budget_assumptions
+
+
+def _match_scope_text(
+    request: PreviewRequest,
+    client: LLMClient,
+    source_prompt: str,
+    extracted_scope,
+):
+    """One shortlist + one model call for this piece of the scope.
+
+    Returns (llm_output, shortlist, accepted_examples, budget_assumptions).
+    """
     prompt = normalize_prompt(source_prompt)
     shortlist_prompt = (
         f"{prompt}, {build_scope_matching_context(extracted_scope)}"
@@ -1909,9 +2011,6 @@ def _generate_llm_preview(
     if budget_assumption:
         budget_assumptions.append(budget_assumption)
     candidate_lookup = {row.INSIDEQUOTESGUID: row for row in shortlist}
-    allow_profit_override = _allows_profit_override(prompt)
-    allow_labour_markup_override = _allows_labour_markup_override(prompt)
-    allow_material_markup_override = _allows_material_markup_override(prompt)
 
     # Pass the structured source prompt so the LLM sees headings and room dimensions intact.
     while True:
@@ -1966,6 +2065,47 @@ def _generate_llm_preview(
             candidate_lookup = {row.INSIDEQUOTESGUID: row for row in shortlist}
             if retry_budget_assumption:
                 budget_assumptions.append(retry_budget_assumption)
+    return llm_output, shortlist, accepted_examples, budget_assumptions
+
+
+def _generate_llm_preview(
+    request: PreviewRequest, client: LLMClient
+) -> PreviewResponse:
+    source_prompt, extracted_scope, input_mode = _resolve_preview_input(request)
+    prompt = normalize_prompt(source_prompt)
+    allow_profit_override = _allows_profit_override(prompt)
+    allow_labour_markup_override = _allows_labour_markup_override(prompt)
+    allow_material_markup_override = _allows_material_markup_override(prompt)
+
+    batches = split_scope_into_batches(
+        source_prompt, PREVIEW_BATCH_LINES, PREVIEW_BATCH_MIN_LINES
+    )
+    if len(batches) > 1:
+        # A long scope in one call loses lines (measured: 33-60 % of the finished estimate's rows became works with
+        # 14 lines per call, 49-61 % with 5, 78-82 % with 1), so it goes in short pieces, each with its own shortlist.
+        with ThreadPoolExecutor(
+            max_workers=min(PREVIEW_BATCH_WORKERS, len(batches))
+        ) as pool:
+            parts = list(
+                pool.map(
+                    lambda text: _match_scope_text(
+                        request, client, text, extracted_scope
+                    ),
+                    batches,
+                )
+            )
+        llm_output, shortlist, accepted_examples, budget_assumptions = (
+            _merge_batch_results(parts)
+        )
+        client.last_preview_metadata = {
+            **(getattr(client, "last_preview_metadata", None) or {}),
+            "llm_attempt_count": len(batches),
+        }
+    else:
+        llm_output, shortlist, accepted_examples, budget_assumptions = (
+            _match_scope_text(request, client, source_prompt, extracted_scope)
+        )
+    candidate_lookup = {row.INSIDEQUOTESGUID: row for row in shortlist}
 
     llm_metadata = getattr(client, "last_preview_metadata", None) or {
         "llm_attempt_count": 1
