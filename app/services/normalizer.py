@@ -349,6 +349,27 @@ def tokenize_terms(value: str) -> list[str]:
     return [_TOKEN_ALIASES.get(token, token) for token in tokens]
 
 
+def fold_plural(token: str) -> str:
+    """The singular of a plural word, so "padstones" meets "padstone" and "closers" meets "closer".
+
+    Deliberately crude (no stemmer): only the regular English plurals, and never a short word, a word in -ss/-us/-is
+    ("access", "radius", "basis") or a number. Used by the candidate shortlist on both the request and the work names,
+    so a wrong fold costs nothing as long as both sides fold the same way."""
+    if (
+        len(token) < 4
+        or any(char.isdigit() for char in token)
+        or not token.endswith("s")
+    ):
+        return token
+    if token.endswith(("ss", "us", "is")):
+        return token
+    if token.endswith("ies") and len(token) > 5:
+        return token[:-3] + "y"
+    if token.endswith(("ches", "shes", "xes", "zes", "sses")):
+        return token[:-2]
+    return token[:-1]
+
+
 def tokenize(value: str) -> set[str]:
     return set(tokenize_terms(value))
 

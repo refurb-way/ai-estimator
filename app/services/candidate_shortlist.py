@@ -6,9 +6,9 @@ from math import log
 from app.schemas import CandidateRow
 from app.services.normalizer import (
     expand_tokens,
+    fold_plural,
     normalize_unit,
     split_prompt_segments,
-    tokenize,
     tokenize_terms,
 )
 from app.services.scope_parsing import infer_section_keys_from_label, normalize_heading
@@ -151,8 +151,19 @@ def _build_bigrams(terms: list[str]) -> set[str]:
     return {f"{left}_{right}" for left, right in zip(terms, terms[1:])}
 
 
+def _folded_terms(text: str) -> list[str]:
+    """The text's words with plurals folded to the singular, on the request and on the work names alike, so a drawing
+    note that says "padstones" or "cavity closers" finds the work called "padstone" / "cavity closer"."""
+    return [fold_plural(term) for term in tokenize_terms(text)]
+
+
+def _expanded_tokens(terms: list[str]) -> set[str]:
+    """Synonym groups are written with plural keys too ("doors", "walls"): expand the words as written and folded."""
+    return expand_tokens(set(terms))
+
+
 def _tokenize_candidate_document(row: CandidateRow) -> list[str]:
-    return tokenize_terms(_combined_candidate_text(row))
+    return _folded_terms(_combined_candidate_text(row))
 
 
 def _build_document_frequencies(
@@ -214,9 +225,16 @@ def _score_candidate(
     average_document_length: float,
 ) -> float:
     lowered_prompt = prompt_text.lower()
-    work_tokens = expand_tokens(tokenize(row.WorkName))
-    context_tokens = expand_tokens(tokenize(_combined_candidate_text(row)))
-    group_tokens = expand_tokens(tokenize(row.WorkGroupName or ""))
+    work_tokens = _expanded_tokens(
+        tokenize_terms(row.WorkName) + _folded_terms(row.WorkName)
+    )
+    context_tokens = _expanded_tokens(
+        tokenize_terms(_combined_candidate_text(row))
+        + _tokenize_candidate_document(row)
+    )
+    group_tokens = _expanded_tokens(
+        tokenize_terms(row.WorkGroupName or "") + _folded_terms(row.WorkGroupName or "")
+    )
     overlap = (
         len(prompt_tokens & work_tokens) * 3
         + len(prompt_tokens & context_tokens)
@@ -614,8 +632,8 @@ def shortlist_candidates(
     per_segment_limit: int = 20,
     per_group_limit: int = 20,
 ) -> list[CandidateRow]:
-    prompt_terms = tokenize_terms(prompt)
-    prompt_tokens = expand_tokens(set(prompt_terms))
+    prompt_terms = _folded_terms(prompt)
+    prompt_tokens = _expanded_tokens(tokenize_terms(prompt) + prompt_terms)
     prompt_bigrams = _build_bigrams(prompt_terms)
     segments = split_prompt_segments(prompt)
     best_scores: dict[str, tuple[float, CandidateRow]] = {}
@@ -648,8 +666,8 @@ def shortlist_candidates(
         best_scores[row.INSIDEQUOTESGUID] = (score, row)
 
     for segment in segments:
-        segment_terms = tokenize_terms(segment)
-        segment_tokens = expand_tokens(set(segment_terms))
+        segment_terms = _folded_terms(segment)
+        segment_tokens = _expanded_tokens(tokenize_terms(segment) + segment_terms)
         segment_bigrams = _build_bigrams(segment_terms)
         scored_for_segment: list[tuple[float, CandidateRow]] = []
         for row in candidate_rows:
