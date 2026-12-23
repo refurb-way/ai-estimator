@@ -10,6 +10,7 @@ from app.security import require_api_key
 from app.services.document_chat_service import chat_about_document
 from app.services.document_enrichment_service import enrich_page_with_vision
 from app.services.document_synthesis_service import synthesize_document_to_markdown
+from app.services.printed_figures_service import MAX_TILES, read_printed_figures
 from app.services.room_schedule import plausible_ceiling_height
 from app.services.scope_from_pack_service import generate_scope_from_context_pack
 
@@ -261,3 +262,30 @@ def enrich_page(
         document_subtype=str(raw.get("document_subtype") or "other"),
         classification_confidence=raw.get("classification_confidence", 0.0),
     )
+
+
+class FigureTile(BaseModel):
+    label: str = ""
+    image_base64: str
+
+
+class PrintedFiguresRequest(BaseModel):
+    tiles: list[FigureTile]
+
+
+class PrintedFiguresResponse(BaseModel):
+    figures: dict[str, list[dict[str, str | int | None]]]
+    tiles_read: int
+    tiles_failed: int
+    model_name: str = ""
+    usage: dict[str, int] | None = None
+    error: str | None = None
+
+
+@router.post("/printed-figures", response_model=PrintedFiguresResponse)
+def printed_figures(
+    payload: PrintedFiguresRequest,
+    _authorized: Annotated[None, Depends(require_api_key)],
+) -> PrintedFiguresResponse:
+    tiles = [tile.model_dump() for tile in payload.tiles[:MAX_TILES]]
+    return PrintedFiguresResponse(**read_printed_figures(tiles))
