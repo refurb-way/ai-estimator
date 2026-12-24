@@ -50,6 +50,7 @@ from app.services.normalizer import (
 from app.services.prompt_builder import build_preview_user_message
 from app.services.scope_coverage import build_scope_coverage_assumptions
 from app.services.scope_extractor import extract_scope
+from app.services.unit_check import unit_family_mismatch
 from app.services.scope_matching import (
     build_scope_matching_context,
     is_extracted_context_segment,
@@ -825,6 +826,24 @@ def _apply_specialist_trade_review(
         )
 
     return assumptions
+
+
+def _apply_unit_family_review(matched_row: PreviewMatchedRow) -> list[PreviewAssumption]:
+    """Flag a row whose scope line states a length/area/volume in another family than the work's unit (see unit_check)."""
+    sentence = unit_family_mismatch(matched_row.Unit, matched_row.SourceSnippet)
+    if not sentence:
+        return []
+    matched_row.NeedsReview = True
+    matched_row.ReviewReason = " ".join(
+        part for part in (matched_row.ReviewReason, sentence) if part
+    )
+    return [
+        PreviewAssumption(
+            text=f"{matched_row.WorkName}: {sentence}",
+            kind="unit_mismatch",
+            severity="warning",
+        )
+    ]
 
 
 def _apply_hourly_unit_review(
@@ -2265,6 +2284,7 @@ def _generate_llm_preview(
                     segment=segment_hint,
                 )
             )
+            assumptions.extend(_apply_unit_family_review(matched_row))
         matched_rows.append(matched_row)
         assumptions.extend(validation_assumptions)
         used_ids.add(llm_row.INSIDEQUOTESGUID)
