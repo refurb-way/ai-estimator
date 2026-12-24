@@ -24,12 +24,30 @@ def _resolve_optional_numeric_override(
     return llm_value
 
 
+NEEDS_MEASUREMENT_PREFIX = "Needs measurement:"
+
+# Units priced from a measurement the scope may simply not give (an area, a length, a volume).
+MEASURED_UNITS = {"m2", "m²", "m3", "m³", "lm", "m"}
+
+
+def is_measured_unit(unit: str | None) -> bool:
+    return (unit or "").strip().lower().replace(" ", "") in MEASURED_UNITS
+
+
+def needs_measurement_reason(unit: str | None) -> str:
+    return (
+        f"{NEEDS_MEASUREMENT_PREFIX} the scope names this work but gives no size for it. "
+        f"Enter the quantity in {(unit or 'its unit').strip()} once it is measured."
+    )
+
+
 def validate_and_materialize_match(
     llm_row: LLMPreviewMatchedRow,
     candidate_lookup: dict[str, CandidateRow],
     allow_profit_override: bool = False,
     allow_labour_markup_override: bool = False,
     allow_material_markup_override: bool = False,
+    allow_unmeasured: bool = False,
 ) -> tuple[PreviewMatchedRow, list[PreviewAssumption]]:
     candidate = candidate_lookup.get(llm_row.INSIDEQUOTESGUID)
     if candidate is None:
@@ -40,8 +58,14 @@ def validate_and_materialize_match(
     assumptions: list[PreviewAssumption] = []
 
     quantity = llm_row.QUANTITY if llm_row.QUANTITY is not None else candidate.QUANTITY
+    unmeasured = False
     if quantity is None or quantity <= 0:
-        raise ValueError(f"Invalid quantity for row {candidate.INSIDEQUOTESGUID}")
+        # A measured-unit work the scope names but gives no size for stays in the draft at quantity 0, flagged, so
+        # the person measures it instead of the work being dropped. Never for a counted work, never an invented size.
+        if not (allow_unmeasured and is_measured_unit(candidate.Unit)):
+            raise ValueError(f"Invalid quantity for row {candidate.INSIDEQUOTESGUID}")
+        quantity = 0.0
+        unmeasured = True
 
     profit = _resolve_optional_numeric_override(
         llm_value=llm_row.PROFIT,
@@ -89,7 +113,10 @@ def validate_and_materialize_match(
         llm_row.NeedsReview if llm_row.NeedsReview is not None else confidence < 0.75
     )
     review_reason = llm_row.ReviewReason
-    if needs_review and not review_reason:
+    if unmeasured:
+        needs_review = True
+        review_reason = needs_measurement_reason(candidate.Unit)
+    elif needs_review and not review_reason:
         review_reason = "Model flagged this row for manual review."
 
     client_cost_per_unit = resolve_client_cost_per_unit(

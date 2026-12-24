@@ -2171,6 +2171,7 @@ def _generate_llm_preview(
                 allow_profit_override=allow_profit_override,
                 allow_labour_markup_override=allow_labour_markup_override,
                 allow_material_markup_override=allow_material_markup_override,
+                allow_unmeasured=True,
             )
         except ValueError as exc:
             quantity_missing = llm_row.QUANTITY is None or llm_row.QUANTITY <= 0

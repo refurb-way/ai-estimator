@@ -4643,8 +4643,10 @@ def test_direct_scope_support_keeps_real_construction_terms() -> None:
     )
 
 
+@pytest.mark.parametrize("unit", ["m2", "No."])
 def test_llm_preview_reports_missing_quantity_with_human_readable_unmatched_item(
     monkeypatch,
+    unit,
 ) -> None:
     monkeypatch.setenv("OPENAI_API_KEY", "sk-fake")
     monkeypatch.setenv("OPENAI_MODEL", "gpt-4o")
@@ -4698,7 +4700,7 @@ def test_llm_preview_reports_missing_quantity_with_human_readable_unmatched_item
                 "WorkItemCode": "TILE-01",
                 "WorkName": "Wall tiling",
                 "WorkGroupName": "Tiling",
-                "Unit": "m2",
+                "Unit": unit,
                 "WorkLabourCost": 12,
                 "WorkMatCost": 6,
                 "WorkOtherCost": 0,
@@ -4712,12 +4714,23 @@ def test_llm_preview_reports_missing_quantity_with_human_readable_unmatched_item
 
     response = app_matcher.generate_preview(request)
 
-    assert response.matched_rows == []
-    assert response.unmatched_items[0].source_text == "Wall tiling"
-    assert "quantity" in response.unmatched_items[0].reason.lower()
-    assert any(
-        assumption.kind == "quantity_missing" for assumption in response.assumptions
-    )
+    if unit == "m2":
+        # A measured work the scope names but gives no size for is kept at
+        # quantity 0 and flagged, so the person only has to measure it.
+        assert len(response.matched_rows) == 1
+        row = response.matched_rows[0]
+        assert row.QUANTITY == 0
+        assert row.NeedsReview is True
+        assert str(row.ReviewReason).startswith("Needs measurement:")
+        assert response.unmatched_items == []
+    else:
+        # A counted work with no defensible count is still not invented.
+        assert response.matched_rows == []
+        assert response.unmatched_items[0].source_text == "Wall tiling"
+        assert "quantity" in response.unmatched_items[0].reason.lower()
+        assert any(
+            assumption.kind == "quantity_missing" for assumption in response.assumptions
+        )
 
 
 def test_llm_client_falls_back_to_chat_parse_when_responses_api_is_missing() -> None:

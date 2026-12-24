@@ -134,7 +134,8 @@ class PreviewMatchedRow(BaseModel):
     WorkName: str
     Unit: str | None = None
     AREA: str = ""
-    QUANTITY: float = Field(gt=0)
+    # 0 only for a work the scope names but gives no size for ("Needs measurement:" in ReviewReason): the person measures it.
+    QUANTITY: float = Field(ge=0)
     PROFIT: float = Field(ge=0, le=200)
     LabourMarkup: float = Field(ge=0, le=200)
     MaterialMarkup: float = Field(ge=0, le=100)
