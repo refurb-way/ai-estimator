@@ -270,7 +270,9 @@ Matching rules:
 - work_qty_norm_basis example: if a "Paint walls" row has work_qty_norm_basis=14.4 and the scope has 126 m2 of walls, return QUANTITY=126, not 1 or 8.75. The norm basis is an internal pricing unit, so always return the real project quantity.
 - If a prompt item cannot be matched confidently, put it into unmatched_items.
 - If quantity is uncertain, return the best defensible quantity from the prompt, scope_summary, or candidate row and set NeedsReview=true with a short ReviewReason.
-- Only put an item into unmatched_items when you cannot defend any usable quantity at all.
+- When a candidate row clearly matches work the scope asks for, but the scope gives no size for it (no area, length or volume anywhere in the prompt, scope_summary or document_context), still return that row: QUANTITY 0, NeedsReview true, ReviewReason "Needs measurement: <what to measure, e.g. floor area, wall area, roof area, trench length>". Never invent a size and never guess a typical one. The person measures it afterwards; a row left out is a row they never see.
+- Do this only for rows priced per m2, m3 or lm, and only when the scope names that work. For works priced per unit (each / pcs / No.) with no count stated, use the usual count only if one is defensible, otherwise put the item into unmatched_items.
+- Only put an item into unmatched_items when no candidate row matches the work at all, or a counted work has no defensible count.
 - Use room names in AREA when the scope is room-specific.
 - Use stated counts and measurements when they exist.
 - If the prompt uses structured headings such as PROPERTY, FLOOR AREAS & ROOMS, DEMOLITION, PLASTERING, ELECTRICAL, PLUMBING, FLOORING, or DECORATING, use that structure to infer better quantities and section context.
@@ -401,6 +403,47 @@ Example output:
       "severity": "info"
     }
   ]
+}
+
+Example input:
+{
+  "prompt": "Brick and block cavity walls with insulation.\nFit a new internal door.",
+  "candidate_rows": [
+    {"inside_quote_guid": "wall-1", "work_name": "Brick & block cavity wall building, incl. insulation", "work_group_name": "Walls", "unit": "m2", "work_qty_norm_basis": 1},
+    {"inside_quote_guid": "door-1", "work_name": "Internal door supply and fit", "work_group_name": "Carpentry", "unit": "No.", "work_qty_norm_basis": 1}
+  ]
+}
+
+Example output:
+{
+  "matched_rows": [
+    {
+      "INSIDEQUOTESGUID": "wall-1",
+      "AREA": "",
+      "QUANTITY": 0,
+      "PROFIT": null,
+      "LabourMarkup": null,
+      "MaterialMarkup": null,
+      "Confidence": 0.85,
+      "NeedsReview": true,
+      "ReviewReason": "Needs measurement: wall area",
+      "SourceSnippet": "Brick and block cavity walls with insulation."
+    },
+    {
+      "INSIDEQUOTESGUID": "door-1",
+      "AREA": "",
+      "QUANTITY": 1,
+      "PROFIT": null,
+      "LabourMarkup": null,
+      "MaterialMarkup": null,
+      "Confidence": 0.9,
+      "NeedsReview": false,
+      "ReviewReason": null,
+      "SourceSnippet": "Fit a new internal door."
+    }
+  ],
+  "unmatched_items": [],
+  "assumptions": []
 }
 
 Example input:
