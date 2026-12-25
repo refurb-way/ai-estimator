@@ -253,6 +253,39 @@ def _best_match(
     return best
 
 
+# "catalog-12#2": the second place or surface that needs the same catalogue work.
+_REPEAT_MARK = "#"
+
+
+def _pick_signature(llm_row, source_prompt: str) -> tuple[str, str]:
+    """Where a pick came from: its room, and the line of the scope it quotes (only if that line is really there)."""
+    area = " ".join((llm_row.AREA or "").lower().split())
+    quoted = llm_row.SourceSnippet
+    line = ""
+    if quoted and _looks_like_valid_source_snippet(quoted, source_prompt):
+        line = _normalize_for_substring_check(quoted)
+    return area, line
+
+
+def _is_another_place(
+    row_id: str, pick: tuple[str, str], earlier: list[tuple[str, str]]
+) -> bool:
+    """Floor tiles and wall tiles can both be "Tiles stripping". The same work again is kept when it quotes another line
+    or names another room. A row already on the quote (a numeric id) is updated in place, so it cannot appear twice."""
+    if row_id.isdigit():
+        return False
+    area, line = pick
+    for other_area, other_line in earlier:
+        if line and other_line:
+            if line == other_line and (
+                area == other_area or not area or not other_area
+            ):
+                return False
+        elif not (area and other_area and area != other_area):
+            return False
+    return True
+
+
 def _append_review_reason(existing: str | None, extra: str) -> str:
     existing = (existing or "").strip()
     if not existing:
@@ -834,6 +867,8 @@ def _apply_unit_family_review(matched_row: PreviewMatchedRow) -> list[PreviewAss
     if not sentence:
         return []
     matched_row.NeedsReview = True
+    # Below the draft's tick-by-default line: a quantity in the wrong unit must be looked at before it is taken.
+    matched_row.Confidence = min(matched_row.Confidence, 0.74)
     matched_row.ReviewReason = " ".join(
         part for part in (matched_row.ReviewReason, sentence) if part
     )
@@ -1439,14 +1474,20 @@ def _run_double_read(
     diverged_count = 0
     only_in_first_pass_count = 0
     for row in matched_rows:
-        second_pass_quantity = second_pass_quantity_by_guid.get(row.INSIDEQUOTESGUID)
+        second_pass_quantity = second_pass_quantity_by_guid.get(
+            row.INSIDEQUOTESGUID.split(_REPEAT_MARK)[0]
+        )
         if second_pass_quantity is None:
             row.Corroborated = False
             only_in_first_pass_count += 1
             continue
-        # row.QUANTITY is always > 0 here (PreviewMatchedRow enforces QUANTITY:
-        # Field(gt=0)), so this division is always well-defined.
-        quantity_diff_ratio = abs(second_pass_quantity - row.QUANTITY) / row.QUANTITY
+        # A row still waiting for its measurement is 0 in both passes: that agrees; a figure in only one does not.
+        if row.QUANTITY > 0:
+            quantity_diff_ratio = (
+                abs(second_pass_quantity - row.QUANTITY) / row.QUANTITY
+            )
+        else:
+            quantity_diff_ratio = 0.0 if second_pass_quantity <= 0 else 1.0
         if quantity_diff_ratio <= _DOUBLE_READ_QUANTITY_TOLERANCE:
             row.Corroborated = True
             corroborated_count += 1
@@ -1454,7 +1495,9 @@ def _run_double_read(
             row.Corroborated = False
             diverged_count += 1
 
-    first_pass_guids = {row.INSIDEQUOTESGUID for row in matched_rows}
+    first_pass_guids = {
+        row.INSIDEQUOTESGUID.split(_REPEAT_MARK)[0] for row in matched_rows
+    }
     only_in_second_pass_count = len(
         [guid for guid in second_pass_quantity_by_guid if guid not in first_pass_guids]
     )
@@ -1898,8 +1941,23 @@ def _generate_mock_preview(request: PreviewRequest) -> PreviewResponse:
 PREVIEW_BATCH_LINES = max(int(os.getenv("PREVIEW_BATCH_LINES", "5")), 0)  # 0 = one call for the whole scope
 PREVIEW_BATCH_MIN_LINES = 8  # a scope shorter than this stays in one call
 PREVIEW_BATCH_WORKERS = 6
-_BATCH_BULLET = re.compile(r"^\s*(?:[-*\u2022]|\d+[.)])\s+\S")
+_BATCH_SYMBOLS = r"[-*\u2022\u25e6\u25aa\u2023\u00b7\u2013]"
+_BATCH_BULLET = re.compile(rf"^\s*(?:{_BATCH_SYMBOLS}|\d+[.)])\s+\S")
+_BATCH_SYMBOL_BULLET = re.compile(rf"^\s*{_BATCH_SYMBOLS}\s+\S")
+_BATCH_NUMBERED = re.compile(r"^\s*\d+[.)]\s+\S")
+_BATCH_EMPTY_BULLET = re.compile(rf"^\s*{_BATCH_SYMBOLS}\s*$")
 _BATCH_HEADING_LIMIT = 1200
+
+
+def _numbered_headings(lines: list[str]) -> set[int]:
+    """"1. Kitchen strip-out" above a list of "•" lines is their heading, not a work of its own."""
+    filled = [index for index, line in enumerate(lines) if line.strip()]
+    return {
+        index
+        for index, following in zip(filled, filled[1:])
+        if _BATCH_NUMBERED.match(lines[index])
+        and _BATCH_SYMBOL_BULLET.match(lines[following])
+    }
 
 
 def split_scope_into_batches(
@@ -1910,8 +1968,18 @@ def split_scope_into_batches(
     Each piece keeps the heading lines that stood above its lines, so "KITCHEN:" still reads as the room. A prompt
     that is not a list (a paragraph, a few lines) comes back whole.
     """
-    lines = source_prompt.splitlines()
-    bullets = sum(1 for line in lines if _BATCH_BULLET.match(line))
+    # A bullet with nothing after it (left over in a pasted message) is not a heading for the lines below it.
+    lines = [
+        line
+        for line in source_prompt.splitlines()
+        if not _BATCH_EMPTY_BULLET.match(line)
+    ]
+    headings = _numbered_headings(lines)
+
+    def is_bullet(index: int) -> bool:
+        return index not in headings and bool(_BATCH_BULLET.match(lines[index]))
+
+    bullets = sum(1 for index in range(len(lines)) if is_bullet(index))
     if per_batch <= 0 or bullets < min_lines:
         return [source_prompt]
 
@@ -1929,8 +1997,8 @@ def split_scope_into_batches(
         current = []
         count = 0
 
-    for line in lines:
-        if _BATCH_BULLET.match(line):
+    for index, line in enumerate(lines):
+        if is_bullet(index):
             heading_lines = [text for text in pending if text.strip()]
             pending = []
             if heading_lines:
@@ -2132,10 +2200,14 @@ def _generate_llm_preview(
     matched_rows: list[PreviewMatchedRow] = []
     unmatched_items = list(llm_output.unmatched_items)
     assumptions = [*budget_assumptions, *list(llm_output.assumptions)]
-    used_ids: set[str] = set()
+    picked: dict[str, list[tuple[str, str]]] = {}
 
     for llm_row in llm_output.matched_rows:
-        if llm_row.INSIDEQUOTESGUID in used_ids:
+        pick = _pick_signature(llm_row, source_prompt)
+        earlier = picked.get(llm_row.INSIDEQUOTESGUID, [])
+        if earlier and not _is_another_place(
+            llm_row.INSIDEQUOTESGUID, pick, earlier
+        ):
             assumptions.append(
                 PreviewAssumption(
                     text=f"Duplicate AI selection ignored for row {llm_row.INSIDEQUOTESGUID}."
@@ -2286,9 +2358,14 @@ def _generate_llm_preview(
                 )
             )
             assumptions.extend(_apply_unit_family_review(matched_row))
+        if earlier:
+            # The draft tells its rows apart by this id; the work itself stays WORKGUID.
+            matched_row.INSIDEQUOTESGUID = (
+                f"{llm_row.INSIDEQUOTESGUID}{_REPEAT_MARK}{len(earlier) + 1}"
+            )
         matched_rows.append(matched_row)
         assumptions.extend(validation_assumptions)
-        used_ids.add(llm_row.INSIDEQUOTESGUID)
+        picked.setdefault(llm_row.INSIDEQUOTESGUID, []).append(pick)
 
     summary_text = (
         f"Matched {len(matched_rows)} works, {len(unmatched_items)} items need review."

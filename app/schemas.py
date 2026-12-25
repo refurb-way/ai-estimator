@@ -4,6 +4,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.services.clean_text import CleanText
+
 
 class CandidateRow(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -49,11 +51,11 @@ class PreviewRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     quote_guid: str
-    prompt: str = Field(min_length=1)
+    prompt: CleanText = Field(min_length=1)
     candidate_rows: list[CandidateRow] = Field(min_length=1)
     accepted_examples: list["PreviewAcceptedExample"] = Field(default_factory=list)
     rules_context: PreviewRulesContext | None = None
-    normalized_prompt_markdown: str | None = None
+    normalized_prompt_markdown: CleanText | None = None
     normalized_scope: ScopeExtractionResponse | None = None
     clarification_answers: list["PromptNormalizationAnswer"] = Field(
         default_factory=list
@@ -74,7 +76,7 @@ class PreviewRequest(BaseModel):
 class ScopeExtractionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    prompt: str = Field(min_length=1)
+    prompt: CleanText = Field(min_length=1)
 
 
 class PromptNormalizationAnswer(BaseModel):
@@ -117,7 +119,7 @@ class PromptBlocker(BaseModel):
 class PromptNormalizationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    prompt: str = Field(min_length=1)
+    prompt: CleanText = Field(min_length=1)
     quote_guid: str | None = None
     project_type_id: str | int | None = None
     site_id: str | int | None = None
@@ -910,7 +912,7 @@ class ItemContext(BaseModel):
 class BatchCorrectionsRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    text: str
+    text: CleanText
     items: list[ItemContext]
 
 

@@ -273,6 +273,8 @@ Matching rules:
 - When a candidate row clearly matches work the scope asks for, but the scope gives no size for it (no area, length or volume anywhere in the prompt, scope_summary or document_context), still return that row: QUANTITY 0, NeedsReview true, ReviewReason "Needs measurement: <what to measure, e.g. floor area, wall area, roof area, trench length>". Never invent a size and never guess a typical one. The person measures it afterwards; a row left out is a row they never see.
 - Do this only for rows priced per m2, m3 or lm, and only when the scope names that work. For works priced per unit (each / pcs / No.) with no count stated, use the usual count only if one is defensible, otherwise put the item into unmatched_items.
 - Only put an item into unmatched_items when no candidate row matches the work at all, or a counted work has no defensible count.
+- One line of the scope can ask for more than one work ("remove the floor and wall finishes", "fit and paint skirting"). Return a row for each of them; put any part you cannot match into unmatched_items with its own words.
+- When two different lines, surfaces or rooms need the same candidate row (floor tiles and wall tiles both stripped), return that row once for each, each with its own SourceSnippet and AREA. Never return it twice for the same line and room.
 - Use room names in AREA when the scope is room-specific.
 - Use stated counts and measurements when they exist.
 - If the prompt uses structured headings such as PROPERTY, FLOOR AREAS & ROOMS, DEMOLITION, PLASTERING, ELECTRICAL, PLUMBING, FLOORING, or DECORATING, use that structure to infer better quantities and section context.
