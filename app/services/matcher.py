@@ -2178,7 +2178,7 @@ def _generate_llm_preview(
             source_text = candidate.WorkName if candidate else llm_row.INSIDEQUOTESGUID
             reason = f"AI returned an invalid row and it was skipped: {exc}"
             if quantity_missing:
-                reason = "AI matched this row but could not produce a usable quantity after takeoff recovery."
+                reason = "This work was found, but the description gives no quantity for it. Say how many, or add the work by hand."
                 assumptions.append(
                     PreviewAssumption(
                         text=f"Skipped '{source_text}' because no defensible quantity could be recovered from the prompt, scope summary, or candidate defaults.",
