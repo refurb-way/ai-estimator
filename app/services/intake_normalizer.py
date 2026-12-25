@@ -77,6 +77,10 @@ _KEYWORD_SECTION_RULES: list[tuple[str, tuple[str, ...]]] = [
     ("groundworks", ("foundation",)),
     ("groundworks", ("trench",)),
     ("groundworks", ("pad",)),
+    ("plumbing", ("soil", "connection")),
+    ("plumbing", ("soil", "connections")),
+    ("plumbing", ("soil", "pipe")),
+    ("plumbing", ("soil", "stack")),
     ("groundworks", ("soil",)),
     ("groundworks", ("patio",)),
     ("steelworks", ("steel",)),
@@ -1103,7 +1107,8 @@ def _ceiling_height_question(
         return None
     already_given = bool(
         re.search(
-            r"ceiling\s*height|floor.to.ceiling|storey\s*height|\d+\.?\d*\s*m\s+(?:ceiling|height)",
+            r"ceiling\s*height|floor.to.ceiling|storey\s*height|\d+\.?\d*\s*m\s+(?:ceiling|height)"
+            r"|ceilings?\s*(?:are|is|at|of|:|=)?\s*[2-4](?:\.\d+)?\s*m\b",
             normalized,
             re.IGNORECASE,
         )

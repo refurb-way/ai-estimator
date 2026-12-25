@@ -267,21 +267,74 @@ def _pick_signature(llm_row, source_prompt: str) -> tuple[str, str]:
     return area, line
 
 
+# A scope line or an area that covers every room: the same work for one of those rooms is already inside it.
+# "The whole wall" or "throughout the ground floor" is one part of the job, not all of it.
+_HOME = r"(?:flat|house|property|apartment|home)"
+_WHOLE_JOB_RE = re.compile(
+    rf"\b(?:every room|all rooms|all areas|(?:whole|entire) (?:{_HOME}|project)"
+    rf"|throughout(?! the (?!{_HOME})))\b"
+)
+# Rooms named only by reference: not the kitchen, but one set of rooms however it is worded.
+_AGREED_ROOMS_RE = re.compile(r"\b(agreed|those|these|selected|relevant)\b.*\brooms?\b")
+# An area that says no room at all.
+_NO_ROOM_RE = re.compile(
+    r"^(flat|house|property|interior|internal|general|various|"
+    r"(lower ground|ground|first|second|third|loft) floor( level)?)$"
+)
+_SURFACE_RE = re.compile(r"\b(floor|wall|ceiling|roof)(?:s|ing|ings)?\b")
+
+
+def _says_whole_job(pick: tuple[str, str]) -> bool:
+    """The quoted scope line decides; the model's own area wording only counts when it quoted nothing."""
+    area, line = pick
+    return bool(_WHOLE_JOB_RE.search((line or area).lower()))
+
+
+def _room_names(area: str) -> set[str]:
+    """The rooms an area names, however written: "New WC (utility room)" is the utility room, "Living-room" the living
+    room. Empty when it names none."""
+    if not area or _NO_ROOM_RE.match(area) or _WHOLE_JOB_RE.search(area):
+        return set()
+    if _AGREED_ROOMS_RE.search(area):
+        return {"agreed rooms"}
+    names = set()
+    for part in re.split(r"[()/,&+]|\band\b", area.replace("-", " ")):
+        words = [word for word in part.split() if word not in {"new", "the", "room"}]
+        if words:
+            names.add(" ".join(words))
+    return names
+
+
+def _is_another_surface(work_name: str, line: str, other_line: str) -> bool:
+    """Only for a work that names no surface itself: "Ceiling and walls paint" is not a second work because one of the
+    lines that asks for it also mentions floor tiles."""
+    if _SURFACE_RE.search(work_name.lower()):
+        return False
+    surfaces = set(_SURFACE_RE.findall(line.lower()))
+    other = set(_SURFACE_RE.findall(other_line.lower()))
+    return bool(surfaces and other and not surfaces & other)
+
+
 def _is_another_place(
-    row_id: str, pick: tuple[str, str], earlier: list[tuple[str, str]]
+    row_id: str,
+    work_name: str,
+    pick: tuple[str, str],
+    earlier: list[tuple[str, str]],
 ) -> bool:
-    """Floor tiles and wall tiles can both be "Tiles stripping". The same work again is kept when it quotes another line
-    or names another room. A row already on the quote (a numeric id) is updated in place, so it cannot appear twice."""
-    if row_id.isdigit():
+    """Floor tiles and wall tiles can both be "Tiles stripping", and the kitchen and the bathroom each need their own
+    isolation. The same work again is kept only for another named room or another surface. A row already on the quote
+    (a numeric id) is updated in place, so it cannot appear twice; a whole-project work is counted once."""
+    if row_id.isdigit() or "(whole project)" in work_name.lower():
         return False
     area, line = pick
+    rooms = _room_names(area)
     for other_area, other_line in earlier:
-        if line and other_line:
-            if line == other_line and (
-                area == other_area or not area or not other_area
-            ):
+        other_rooms = _room_names(other_area)
+        another_room = bool(rooms and other_rooms and not rooms & other_rooms)
+        if line and line == other_line:
+            if not another_room:
                 return False
-        elif not (area and other_area and area != other_area):
+        elif not (another_room or _is_another_surface(work_name, line, other_line)):
             return False
     return True
 
@@ -1103,7 +1156,54 @@ def _has_normalized_input(request: PreviewRequest) -> bool:
     return bool(request.normalized_prompt_markdown or request.normalized_scope)
 
 
+def _is_untouched_normalisation(request: PreviewRequest) -> bool:
+    """The service's own rewrite, sent back as it was: the person edits the text and the structured scope is dropped."""
+    return bool(request.normalized_prompt_markdown and request.normalized_scope)
+
+
+def _job_context(request: PreviewRequest) -> str:
+    """The person's answers to the questions, for every piece of a long scope."""
+    if not _is_untouched_normalisation(request):
+        return ""
+    lines = []
+    for answer in request.clarification_answers:
+        value = answer.value
+        if isinstance(value, list):
+            value = ", ".join(str(item) for item in value)
+        elif isinstance(value, bool):
+            value = "Yes" if value else "No"
+        if str(value).strip():
+            label = answer.question_id.replace("_", " ")
+            lines.append(f"{label}: {str(value).strip()}")
+    if not lines:
+        return ""
+    return "\n".join(
+        [
+            "ANSWERS ABOUT THE WHOLE JOB (for the lines above; never add a row from these alone):",
+            *lines,
+        ]
+    )
+
+
+def _scope_for_piece(extracted_scope, piece: str):
+    """Rooms and takeoff are the job's; the sections are only this piece's, or every call tries to cover them all."""
+    if extracted_scope is None:
+        return None
+    own = _build_extracted_scope(piece)
+    return extracted_scope.model_copy(update={"sections": own.sections if own else []})
+
+
 def _resolve_preview_input(request: PreviewRequest) -> tuple[str, object | None, str]:
+    if _is_untouched_normalisation(request):
+        # Works are picked from the person's own words: the rewrite loses bullets and cuts sentences at commas, so
+        # lines vanish. It is kept for the questions and the takeoff.
+        own = _build_extracted_scope(request.prompt)
+        extracted_scope = request.normalized_scope
+        if own and own.sections:
+            extracted_scope = extracted_scope.model_copy(
+                update={"sections": own.sections}
+            )
+        return request.prompt.strip(), extracted_scope, "normalized"
     if _has_normalized_input(request):
         normalized_prompt = (
             request.normalized_prompt_markdown or request.prompt
@@ -2184,7 +2284,11 @@ def _generate_llm_preview(
     batches = split_scope_into_batches(
         source_prompt, PREVIEW_BATCH_LINES, PREVIEW_BATCH_MIN_LINES
     )
-    if len(batches) > 1:
+    pieces = len(batches)
+    context = _job_context(request)
+    if context:
+        batches = [f"{batch}\n\n{context}" for batch in batches]
+    if pieces > 1:
         # A long scope in one call loses lines (measured: 33-60 % of the finished estimate's rows became works with
         # 14 lines per call, 49-61 % with 5, 78-82 % with 1), so it goes in short pieces, each with its own shortlist.
         with ThreadPoolExecutor(
@@ -2193,7 +2297,7 @@ def _generate_llm_preview(
             parts = list(
                 pool.map(
                     lambda text: _match_scope_text(
-                        request, client, text, extracted_scope
+                        request, client, text, _scope_for_piece(extracted_scope, text)
                     ),
                     batches,
                 )
@@ -2207,7 +2311,7 @@ def _generate_llm_preview(
         }
     else:
         llm_output, shortlist, accepted_examples, budget_assumptions = (
-            _match_scope_text(request, client, source_prompt, extracted_scope)
+            _match_scope_text(request, client, batches[0], extracted_scope)
         )
     candidate_lookup = {row.INSIDEQUOTESGUID: row for row in shortlist}
 
@@ -2218,12 +2322,31 @@ def _generate_llm_preview(
     unmatched_items = list(llm_output.unmatched_items)
     assumptions = [*budget_assumptions, *list(llm_output.assumptions)]
     picked: dict[str, list[tuple[str, str]]] = {}
+    signatures = [
+        _pick_signature(llm_row, source_prompt) for llm_row in llm_output.matched_rows
+    ]
+    # Where a work is asked for in every room, that reading is the one to keep, whichever piece came first.
+    whole_job = {
+        llm_row.INSIDEQUOTESGUID: pick
+        for llm_row, pick in zip(llm_output.matched_rows, signatures)
+        if _says_whole_job(pick) and not llm_row.INSIDEQUOTESGUID.isdigit()
+    }
 
-    for llm_row in llm_output.matched_rows:
-        pick = _pick_signature(llm_row, source_prompt)
+    for llm_row, pick in zip(llm_output.matched_rows, signatures):
         earlier = picked.get(llm_row.INSIDEQUOTESGUID, [])
-        if earlier and not _is_another_place(
-            llm_row.INSIDEQUOTESGUID, pick, earlier
+        known = candidate_lookup.get(llm_row.INSIDEQUOTESGUID)
+        work_name = known.WorkName if known else ""
+        covering = whole_job.get(llm_row.INSIDEQUOTESGUID)
+        covered = bool(
+            covering
+            and not _says_whole_job(pick)
+            and not _is_another_surface(work_name, pick[1], covering[1])
+        )
+        if covered or (
+            earlier
+            and not _is_another_place(
+                llm_row.INSIDEQUOTESGUID, work_name, pick, earlier
+            )
         ):
             assumptions.append(
                 PreviewAssumption(
@@ -2239,6 +2362,7 @@ def _generate_llm_preview(
             (llm_row.QUANTITY is None or llm_row.QUANTITY <= 0)
             and extracted_scope
             and candidate
+            and not earlier
         ):
             # Try to recover missing quantities from the structured takeoff before strict validation.
             segment_hint = " ".join(filter(None, [llm_row.AREA, candidate.WorkName]))
