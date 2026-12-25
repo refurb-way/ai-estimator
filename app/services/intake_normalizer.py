@@ -925,36 +925,42 @@ def _steel_question(prompt: str) -> ClarificationQuestion | None:
     )
 
 
+_CLAUSE_BREAK = re.compile(r"\n|(?<=[.;!?])\s+")
+_REMOVAL_VERB = re.compile(
+    r"\b(remov\w*|dismantl\w*|disconnect\w*|demolish\w*|strip\w*)\b"
+)
+_FITTING_VERB = re.compile(r"\b(install\w*|fit|fitted|fitting|refit\w*|refurb\w*)\b")
+# A kitchen floor or wall is a surface, not something anyone supplies.
+_KITCHEN_ITEM = re.compile(
+    r"\b(kitchen units?|appliances?|kitchen(?!\s+(?:floor\w*|walls?|ceilings?|area|room|strip\w*)))\b"
+)
+
+
+def _clauses(text: str) -> list[str]:
+    """Lines and sentences, without those that hand the work to somebody else."""
+    return [
+        clause
+        for clause in _CLAUSE_BREAK.split(text)
+        if "other contractor" not in clause and "by others" not in clause
+    ]
+
+
+def _puts_in_a_supplied_item(clause: str) -> bool:
+    fits = bool(_FITTING_VERB.search(clause))
+    if "sanitaryware" in clause:
+        return fits or not _REMOVAL_VERB.search(clause)
+    return fits and bool(_KITCHEN_ITEM.search(clause))
+
+
 def _supply_question(prompt: str) -> ClarificationQuestion | None:
     normalized = prompt.lower()
-    if not any(
-        keyword in normalized
-        for keyword in (
-            "sanitaryware",
-            "appliance",
-            "appliances",
-            "kitchen",
-            "kitchen units",
-        )
-    ):
-        return None
     if _has_answered_clarification(prompt, "supply_split"):
         return None
     if any(marker in normalized for marker in _SUPPLY_MARKERS) or re.search(
         r"\b(supply|supplied|supply only)\b", normalized
     ):
         return None
-    if not (
-        "sanitaryware" in normalized
-        or re.search(
-            r"(kitchen|appliance|kitchen units?).{0,40}(install|fit|fitting|supply|supplied|units|refurb)",
-            normalized,
-        )
-        or re.search(
-            r"(install|fit|fitting|supply|supplied|units|refurb).{0,40}(kitchen|appliance|kitchen units?)",
-            normalized,
-        )
-    ):
+    if not any(_puts_in_a_supplied_item(clause) for clause in _clauses(normalized)):
         return None
     return ClarificationQuestion(
         id="supply_split",
@@ -1131,12 +1137,21 @@ def _ceiling_height_question(
     )
 
 
+_DOOR_FINISH = re.compile(
+    r"\b(paint\w*|repaint\w*|gloss\w*|sand\w*|varnish\w*|satinwood|eggshell|undercoat\w*)\b"
+)
+
+
+def _paints_doors(clause: str) -> bool:
+    """Doors named with a finish, or woodwork in general. Skirting on its own has no door to count."""
+    if re.search(r"\bdoors?\b|\barchitraves?\b", clause):
+        return bool(_DOOR_FINISH.search(clause)) or "woodwork" in clause
+    return bool(re.search(r"\b(woodwork|gloss)\b", clause)) and "skirting" not in clause
+
+
 def _door_count_question(prompt: str) -> ClarificationQuestion | None:
     normalized = prompt.lower()
-    has_woodwork = any(
-        kw in normalized for kw in ("gloss", "woodwork", "skirting", "architrave")
-    )
-    if not has_woodwork:
+    if not any(_paints_doors(clause) for clause in _CLAUSE_BREAK.split(normalized)):
         return None
     has_explicit_count = bool(
         re.search(r"\b\d+\s*(?:no\.?\s*)?(?:internal\s*)?doors?\b", normalized)

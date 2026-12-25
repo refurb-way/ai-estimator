@@ -104,6 +104,10 @@ COMMON_BUCKETS = {
             "radiator",
             "bath",
             "shower",
+            "water",
+            "soil",
+            "boiler",
+            "tap",
         ),
     ),
     "joinery": CoverageBucket(
@@ -294,7 +298,8 @@ def _matched_scope_tokens(rows: list[PreviewMatchedRow]) -> set[str]:
     values: list[str] = []
     for row in rows:
         values.extend([row.WorkName, row.Unit or "", row.ReviewReason or ""])
-    return tokenize(" ".join(values))
+    # "Water-based paint" is decorating, not a water service.
+    return tokenize(re.sub(r"(?i)water[- ]based", " ", " ".join(values)))
 
 
 SECTION_EXPECTED_BUCKETS = {

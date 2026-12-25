@@ -1344,6 +1344,21 @@ def _normalize_work_name_for_duplicate_check(name: str) -> str:
     return re.sub(r"\s+", " ", stripped).strip()
 
 
+# Words that say what a work is done to. When each name has one the other lacks, they are two works.
+_DUPLICATE_SUBJECT_WORDS = frozenset(
+    "electrical electric water gas heating floor floors wall walls ceiling ceilings "
+    "internal external skirting architrave door doors window windows".split()
+)
+
+
+def _names_different_subjects(name_a: str, name_b: str) -> bool:
+    words_a, words_b = set(name_a.split()), set(name_b.split())
+    return bool(
+        (words_a - words_b) & _DUPLICATE_SUBJECT_WORDS
+        and (words_b - words_a) & _DUPLICATE_SUBJECT_WORDS
+    )
+
+
 def _build_duplicate_flags(
     matched_rows: list[PreviewMatchedRow],
 ) -> list[PreviewDuplicateFlag]:
@@ -1382,6 +1397,8 @@ def _build_duplicate_flags(
                 name_a = _normalize_work_name_for_duplicate_check(row_a.WorkName)
                 name_b = _normalize_work_name_for_duplicate_check(row_b.WorkName)
                 if not name_a or not name_b:
+                    continue
+                if _names_different_subjects(name_a, name_b):
                     continue
                 similarity = SequenceMatcher(None, name_a, name_b).ratio()
                 if similarity < _DUPLICATE_NAME_SIMILARITY_THRESHOLD:
