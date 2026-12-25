@@ -974,9 +974,18 @@ def _supply_question(prompt: str) -> ClarificationQuestion | None:
     )
 
 
+# Tiles that are only taken out ("remove floor tiles", "floor tile stripping") need no tiling area.
+_TILE_REMOVAL_PATTERN = re.compile(
+    r"\b(?:remove|removing|strip(?:ping)?(?: out| off)?|take (?:up|out|off|down)|hack(?:ing)? off|rip(?: up| out)?|demolish)"
+    r"(?: all| the| old| existing| floor| wall| ceramic| porcelain| and)* til(?:es?|ing)\b"
+    r"|\btil(?:es?|ing) (?:removal|stripping|strip[- ]out)\b"
+)
+
+
 def _tiling_question(prompt: str, normalized_scope) -> ClarificationQuestion | None:
     normalized = prompt.lower()
-    if "tile" not in normalized and "tiling" not in normalized:
+    laid = _TILE_REMOVAL_PATTERN.sub(" ", normalized)
+    if "tile" not in laid and "tiling" not in laid:
         return None
     if _has_answered_clarification(prompt, "tiling_area_scope"):
         return None

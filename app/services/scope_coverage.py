@@ -673,6 +673,14 @@ def _section_completeness_assumptions(
         if not buckets:
             continue
         seen_sections.add(section.key)
+        if len(buckets) > 1:
+            # A mixed section ("ceilings & insulation") only expects the parts its own lines speak of.
+            line_tokens = tokenize(" ".join(section.lines))
+            buckets = tuple(
+                bucket
+                for bucket in buckets
+                if any(keyword in line_tokens for keyword in bucket.keywords)
+            )
         missing_labels = [
             bucket.label
             for bucket in buckets
