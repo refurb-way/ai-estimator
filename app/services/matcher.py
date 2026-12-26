@@ -51,6 +51,7 @@ from app.services.normalizer import (
 from app.services.prompt_builder import build_preview_user_message
 from app.services.scope_coverage import build_scope_coverage_assumptions
 from app.services.scope_extractor import extract_scope
+from app.services.strip_extras import OPTIONAL_PREFIX, mark_optional_stripping
 from app.services.unit_check import unit_family_mismatch
 from app.services.scope_matching import (
     build_scope_matching_context,
@@ -2575,6 +2576,11 @@ def _generate_llm_preview(
         else "No matches were produced."
     )
 
+    mark_optional_stripping(
+        matched_rows,
+        "\n".join([request.prompt, *(a.value for a in request.clarification_answers)]),
+    )
+
     assumptions.extend(
         build_scope_coverage_assumptions(source_prompt, matched_rows, extracted_scope)
     )
@@ -2589,10 +2595,16 @@ def _generate_llm_preview(
         extracted_scope,
         normalized_scope_used=input_mode == "normalized",
     )
+    # An optional extra is not part of the price until the person ticks it, so it is in neither figure.
+    priced_rows = [
+        row
+        for row in matched_rows
+        if not (row.ReviewReason or "").startswith(OPTIONAL_PREFIX)
+    ]
     indicative_range = _build_indicative_range(
-        matched_rows, unmatched_items, custom_priced_rows, coverage_summary
+        priced_rows, unmatched_items, custom_priced_rows, coverage_summary
     )
-    duplicate_flags = _build_duplicate_flags(matched_rows)
+    duplicate_flags = _build_duplicate_flags(priced_rows)
     double_read_summary = (
         _run_double_read(
             client,
