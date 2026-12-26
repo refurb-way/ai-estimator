@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
+from functools import lru_cache
 from math import log
 
 from app.schemas import CandidateRow
@@ -151,10 +152,15 @@ def _build_bigrams(terms: list[str]) -> set[str]:
     return {f"{left}_{right}" for left, right in zip(terms, terms[1:])}
 
 
+@lru_cache(maxsize=16384)
+def _folded(text: str) -> tuple[str, ...]:
+    return tuple(fold_plural(term) for term in tokenize_terms(text))
+
+
 def _folded_terms(text: str) -> list[str]:
     """The text's words with plurals folded to the singular, on the request and on the work names alike, so a drawing
     note that says "padstones" or "cavity closers" finds the work called "padstone" / "cavity closer"."""
-    return [fold_plural(term) for term in tokenize_terms(text)]
+    return list(_folded(text))
 
 
 def _expanded_tokens(terms: list[str]) -> set[str]:
