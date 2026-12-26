@@ -1,4 +1,4 @@
-"""A work the scope names but gives no size for stays in the draft at quantity 0, flagged, instead of being dropped."""
+"""A work the scope names but gives no size or count for stays in the draft at quantity 0, flagged, instead of being dropped."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from app.schemas import (
 )
 from app.services import matcher
 from app.services.preview_validator import (
+    NEEDS_COUNT_PREFIX,
     NEEDS_MEASUREMENT_PREFIX,
     is_measured_unit,
     validate_and_materialize_match,
@@ -75,8 +76,20 @@ def test_without_the_allowance_a_zero_quantity_is_still_refused():
         validate_and_materialize_match(llm_row(QUANTITY=0), {"c1": row_for("m²")})
 
 
-@pytest.mark.parametrize("unit", ["No.", "item", "hour"])
-def test_a_counted_work_without_a_count_is_never_kept_at_zero(unit):
+@pytest.mark.parametrize("unit", ["No.", "item", "pcs", "each"])
+def test_a_counted_work_without_a_count_is_kept_at_zero_and_asks_for_the_number(unit):
+    matched, _ = validate_and_materialize_match(
+        llm_row(QUANTITY=0), {"c1": row_for(unit)}, allow_unmeasured=True
+    )
+
+    assert matched.QUANTITY == 0
+    assert matched.ClientTotalCost == 0
+    assert matched.NeedsReview
+    assert matched.ReviewReason.startswith(NEEDS_COUNT_PREFIX)
+
+
+@pytest.mark.parametrize("unit", ["hour", "day", ""])
+def test_hours_and_days_without_a_quantity_are_still_refused(unit):
     with pytest.raises(ValueError):
         validate_and_materialize_match(
             llm_row(QUANTITY=0), {"c1": row_for(unit)}, allow_unmeasured=True
@@ -93,7 +106,20 @@ def test_a_stated_size_is_untouched():
     assert not matched.NeedsReview
 
 
-def test_the_draft_keeps_an_unsized_wall_and_still_drops_an_unsized_count():
+def test_a_row_with_a_figure_never_says_it_needs_one():
+    matched, _ = validate_and_materialize_match(
+        llm_row(
+            QUANTITY=60.43,
+            NeedsReview=True,
+            ReviewReason="Needs measurement: skirting length",
+        ),
+        {"c1": row_for("lm")},
+        allow_unmeasured=True,
+    )
+    assert matched.ReviewReason == "Check the quantity: skirting length"
+
+
+def test_the_draft_keeps_an_unsized_wall_and_an_uncounted_door():
     class Client:
         last_preview_metadata: dict = {}
 
@@ -125,7 +151,7 @@ def test_the_draft_keeps_an_unsized_wall_and_still_drops_an_unsized_count():
     assert wall.QUANTITY == 0
     assert wall.NeedsReview
     assert wall.ReviewReason.startswith(NEEDS_MEASUREMENT_PREFIX)
-    assert "Internal doors fit" not in kept
-    assert any(
-        item.source_text == "Internal doors fit" for item in response.unmatched_items
-    )
+    door = kept["Internal doors fit"]
+    assert door.QUANTITY == 0
+    assert door.ReviewReason.startswith(NEEDS_COUNT_PREFIX)
+    assert not response.unmatched_items

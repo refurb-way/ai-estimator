@@ -34,6 +34,23 @@ def is_measured_unit(unit: str | None) -> bool:
     return (unit or "").strip().lower().replace(" ", "") in MEASURED_UNITS
 
 
+NEEDS_COUNT_PREFIX = "Needs count:"
+
+# Units that are a number of things the scope may not state (how many doors, how many kitchen units).
+COUNTED_UNITS = {"no", "no.", "nr", "each", "pcs", "item"}
+
+
+def is_counted_unit(unit: str | None) -> bool:
+    return (unit or "").strip().lower().replace(" ", "") in COUNTED_UNITS
+
+
+def needs_count_reason() -> str:
+    return (
+        f"{NEEDS_COUNT_PREFIX} the scope names this work but does not say how many. "
+        "Enter the number once it is counted."
+    )
+
+
 def needs_measurement_reason(unit: str | None) -> str:
     return (
         f"{NEEDS_MEASUREMENT_PREFIX} the scope names this work but gives no size for it. "
@@ -60,9 +77,12 @@ def validate_and_materialize_match(
     quantity = llm_row.QUANTITY if llm_row.QUANTITY is not None else candidate.QUANTITY
     unmeasured = False
     if quantity is None or quantity <= 0:
-        # A measured-unit work the scope names but gives no size for stays in the draft at quantity 0, flagged, so
-        # the person measures it instead of the work being dropped. Never for a counted work, never an invented size.
-        if not (allow_unmeasured and is_measured_unit(candidate.Unit)):
+        # A work the scope names but gives no size or count for stays in the draft at quantity 0, flagged, so the
+        # person fills it in instead of the work being dropped. Never an invented size or count.
+        if not (
+            allow_unmeasured
+            and (is_measured_unit(candidate.Unit) or is_counted_unit(candidate.Unit))
+        ):
             raise ValueError(f"Invalid quantity for row {candidate.INSIDEQUOTESGUID}")
         quantity = 0.0
         unmeasured = True
@@ -115,7 +135,17 @@ def validate_and_materialize_match(
     review_reason = llm_row.ReviewReason
     if unmeasured:
         needs_review = True
-        review_reason = needs_measurement_reason(candidate.Unit)
+        review_reason = (
+            needs_measurement_reason(candidate.Unit)
+            if is_measured_unit(candidate.Unit)
+            else needs_count_reason()
+        )
+    elif review_reason and review_reason.startswith(
+        (NEEDS_MEASUREMENT_PREFIX, NEEDS_COUNT_PREFIX)
+    ):
+        # The row has a figure (from the takeoff or the scope), so it is one to check, not one that is missing.
+        _, _, rest = review_reason.partition(":")
+        review_reason = f"Check the quantity: {rest.strip()}"
     elif needs_review and not review_reason:
         review_reason = "Model flagged this row for manual review."
 

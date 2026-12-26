@@ -4643,7 +4643,7 @@ def test_direct_scope_support_keeps_real_construction_terms() -> None:
     )
 
 
-@pytest.mark.parametrize("unit", ["m2", "No."])
+@pytest.mark.parametrize("unit", ["m2", "No.", "hour"])
 def test_llm_preview_reports_missing_quantity_with_human_readable_unmatched_item(
     monkeypatch,
     unit,
@@ -4714,17 +4714,18 @@ def test_llm_preview_reports_missing_quantity_with_human_readable_unmatched_item
 
     response = app_matcher.generate_preview(request)
 
-    if unit == "m2":
-        # A measured work the scope names but gives no size for is kept at
-        # quantity 0 and flagged, so the person only has to measure it.
+    if unit != "hour":
+        # A measured or counted work the scope names but gives no size or count
+        # for is kept at quantity 0 and flagged, so the person only fills it in.
         assert len(response.matched_rows) == 1
         row = response.matched_rows[0]
         assert row.QUANTITY == 0
         assert row.NeedsReview is True
-        assert str(row.ReviewReason).startswith("Needs measurement:")
+        expected = "Needs measurement:" if unit == "m2" else "Needs count:"
+        assert str(row.ReviewReason).startswith(expected)
         assert response.unmatched_items == []
     else:
-        # A counted work with no defensible count is still not invented.
+        # Hours with no defensible figure are not invented.
         assert response.matched_rows == []
         assert response.unmatched_items[0].source_text == "Wall tiling"
         assert "quantity" in response.unmatched_items[0].reason.lower()

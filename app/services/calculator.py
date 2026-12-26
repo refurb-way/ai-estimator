@@ -27,7 +27,7 @@ def calculate_client_cost_per_unit(
 
 
 def calculate_client_total_cost(quantity: float, client_cost_per_unit: float) -> float:
-    # Zero is allowed: a measured work still waiting for its size (see preview_validator.NEEDS_MEASUREMENT_PREFIX) costs nothing yet.
+    # Zero is allowed: a work still waiting for its size or count (see preview_validator) costs nothing yet.
     if quantity < 0:
         raise ValueError("quantity must not be negative")
     return round(quantity * client_cost_per_unit, 2)
