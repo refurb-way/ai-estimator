@@ -5,6 +5,7 @@ from app.schemas import (
     LLMPreviewMatchedRow,
     LLMPreviewOutput,
     PreviewRequest,
+    PreviewUnmatchedItem,
     PromptNormalizationAnswer,
     PromptNormalizationRequest,
 )
@@ -247,3 +248,41 @@ def test_soil_connections_are_plumbing_and_soil_in_a_trench_is_groundworks():
 
     assert "groundworks" not in sections("Include waste and soil connections")
     assert "groundworks" in sections("Cart away the soil from the trench")
+
+
+def test_each_piece_carries_only_its_own_scope_sentences():
+    client = Client()
+
+    matcher._generate_llm_preview(_normalised_request(), client)
+
+    for prompt, scope in client.calls:
+        for sentence in scope.property_context.project_scopes:
+            assert sentence.strip("•- .").split(",")[0] in prompt, (sentence, prompt)
+
+
+def test_an_answer_listed_back_as_not_found_is_dropped():
+    class Echo(Client):
+        def preview_match(self, *, prompt, **_):
+            answer = [
+                line
+                for line in prompt.splitlines()
+                if line.startswith("ceiling height")
+            ]
+            return LLMPreviewOutput(
+                matched_rows=[],
+                unmatched_items=[
+                    PreviewUnmatchedItem(source_text=answer[0], reason="context"),
+                    PreviewUnmatchedItem(
+                        source_text="Build wardrobes.", reason="no row"
+                    ),
+                ],
+                assumptions=[],
+            )
+
+    response = matcher._generate_llm_preview(
+        _normalised_request([("ceiling_height", "3.0m")]), Echo()
+    )
+
+    assert {item.source_text for item in response.unmatched_items} == {
+        "Build wardrobes."
+    }
