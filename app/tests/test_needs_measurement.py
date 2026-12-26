@@ -119,6 +119,16 @@ def test_a_row_with_a_figure_never_says_it_needs_one():
     assert matched.ReviewReason == "Check the quantity: skirting length"
 
 
+def test_a_quantity_leaves_the_service_with_two_decimals_at_most():
+    matched, _ = validate_and_materialize_match(
+        llm_row(QUANTITY=4, NeedsReview=False), {"c1": row_for("lm")}
+    )
+    matched.QUANTITY = 27.480000000000004  # as the takeoff sets it after validation
+
+    assert matched.model_dump()["QUANTITY"] == 27.48
+    assert '"QUANTITY":27.48,' in matched.model_dump_json()
+
+
 def test_the_draft_keeps_an_unsized_wall_and_an_uncounted_door():
     class Client:
         last_preview_metadata: dict = {}

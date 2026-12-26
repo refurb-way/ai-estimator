@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_serializer
 
 from app.services.clean_text import CleanText
 
@@ -168,6 +168,12 @@ class PreviewMatchedRow(BaseModel):
     # similar quantity, False if it's absent or diverges - see
     # matcher._generate_llm_preview's double-read comparison.
     Corroborated: bool | None = None
+
+    @field_serializer("QUANTITY")
+    def _two_decimals(self, quantity: float) -> float:
+        # A quote stores two decimals: a sum of takeoff lengths such as 27.480000000000004 made the whole draft
+        # refuse to apply. Rounded on the way out, because the quantity is set in several places.
+        return round(quantity, 2)
 
 
 class PreviewUnmatchedItem(BaseModel):
