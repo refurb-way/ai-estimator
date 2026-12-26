@@ -1162,6 +1162,13 @@ def _is_untouched_normalisation(request: PreviewRequest) -> bool:
     return bool(request.normalized_prompt_markdown and request.normalized_scope)
 
 
+_JOB_CONTEXT_HEADING = "ANSWERS ABOUT THE WHOLE JOB"
+
+
+def _without_job_context(piece: str) -> str:
+    return piece.split(_JOB_CONTEXT_HEADING)[0].rstrip()
+
+
 def _job_context(request: PreviewRequest) -> str:
     """The person's answers to the questions, for every piece of a long scope."""
     if not _is_untouched_normalisation(request):
@@ -1180,18 +1187,30 @@ def _job_context(request: PreviewRequest) -> str:
         return ""
     return "\n".join(
         [
-            "ANSWERS ABOUT THE WHOLE JOB (for the lines above; never add a row from these alone):",
+            f"{_JOB_CONTEXT_HEADING} (for the lines above; never add a row from these alone):",
             *lines,
         ]
     )
 
 
 def _scope_for_piece(extracted_scope, piece: str):
-    """Rooms and takeoff are the job's; the sections are only this piece's, or every call tries to cover them all."""
+    """Rooms and takeoff are the job's; the sections and the scope sentences are only this piece's. With the whole job's,
+    every call tried to cover everything, and the works shortlisted for the flooring lines were the ones the rest of the
+    letter asks for (floor removal came 45th, floor insulation 107th, neither reached the model)."""
     if extracted_scope is None:
         return None
     own = _build_extracted_scope(piece)
-    return extracted_scope.model_copy(update={"sections": own.sections if own else []})
+    property_context = extracted_scope.property_context.model_copy(
+        update={
+            "project_scopes": own.property_context.project_scopes if own else [],
+        }
+    )
+    return extracted_scope.model_copy(
+        update={
+            "sections": own.sections if own else [],
+            "property_context": property_context,
+        }
+    )
 
 
 def _resolve_preview_input(request: PreviewRequest) -> tuple[str, object | None, str]:
@@ -2216,7 +2235,7 @@ def _match_scope_text(
 
     Returns (llm_output, shortlist, accepted_examples, budget_assumptions).
     """
-    prompt = normalize_prompt(source_prompt)
+    prompt = normalize_prompt(_without_job_context(source_prompt))
     shortlist_prompt = (
         f"{prompt}, {build_scope_matching_context(extracted_scope)}"
         if extracted_scope
@@ -2353,7 +2372,15 @@ def _generate_llm_preview(
         "llm_attempt_count": 1
     }
     matched_rows: list[PreviewMatchedRow] = []
-    unmatched_items = list(llm_output.unmatched_items)
+    # An answer is context, not a line of the scope: the model sometimes lists it back as a work nobody matched.
+    context_lines = {
+        _normalize_for_substring_check(line) for line in context.splitlines()
+    }
+    unmatched_items = [
+        item
+        for item in llm_output.unmatched_items
+        if _normalize_for_substring_check(item.source_text) not in context_lines
+    ]
     assumptions = [*budget_assumptions, *list(llm_output.assumptions)]
     picked: dict[str, list[tuple[str, str]]] = {}
     signatures = [
