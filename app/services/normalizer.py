@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from functools import lru_cache
 import re
 
 _ROOM_WORDS = {
@@ -252,12 +253,19 @@ def normalize_prompt(prompt: str) -> str:
     return prompt.strip()
 
 
-def _apply_phrase_aliases(value: str) -> str:
-    normalized = value.lower()
+# Longest phrase first, compiled once: this runs for every work name against every line of a scope.
+_PHRASE_PATTERNS = [
+    (re.compile(rf"\b{re.escape(phrase)}\b"), replacement)
     for phrase, replacement in sorted(
         _PHRASE_ALIASES.items(), key=lambda item: len(item[0]), reverse=True
-    ):
-        normalized = re.sub(rf"\b{re.escape(phrase)}\b", replacement, normalized)
+    )
+]
+
+
+def _apply_phrase_aliases(value: str) -> str:
+    normalized = value.lower()
+    for pattern, replacement in _PHRASE_PATTERNS:
+        normalized = pattern.sub(replacement, normalized)
     return normalized
 
 
@@ -344,9 +352,16 @@ def detect_area(segment: str) -> str:
     return ""
 
 
-def tokenize_terms(value: str) -> list[str]:
+@lru_cache(maxsize=16384)
+def _terms(value: str) -> tuple[str, ...]:
+    """The same work names are read again for every line and every piece of a scope: one draft spent 12 s of processor
+    time per piece here, and ten pieces ran past the time the site waits."""
     tokens = re.findall(r"[a-z0-9]+", _apply_phrase_aliases(value))
-    return [_TOKEN_ALIASES.get(token, token) for token in tokens]
+    return tuple(_TOKEN_ALIASES.get(token, token) for token in tokens)
+
+
+def tokenize_terms(value: str) -> list[str]:
+    return list(_terms(value))
 
 
 def fold_plural(token: str) -> str:

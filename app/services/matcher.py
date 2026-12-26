@@ -2,11 +2,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from difflib import SequenceMatcher
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 import logging
 import os
 import random
 import re
+import time
 
 from app.config import settings
 from app.schemas import (
@@ -1224,14 +1225,20 @@ def _resolve_preview_input(request: PreviewRequest) -> tuple[str, object | None,
     return request.prompt, extracted_scope, "raw"
 
 
+# Pricing the unmatched items is extra: the draft must come back without it rather than not at all. The site stops
+# waiting after 120 s, so pricing has to be over well before that, counted from when the draft was started.
+PRICING_DEADLINE_SECONDS = 90.0
+PRICING_GROUP_SIZE = 6  # measured: 25 items in one call took 36 s of its 45 s limit; in groups side by side, 20 s
+
+
 def _price_unmatched_items_safely(
     unmatched_items: list[PreviewUnmatchedItem],
     catalog_context: CatalogContext | None,
     assumptions: list[PreviewAssumption],
+    started: float | None = None,
 ) -> list[CustomPricedRow]:
-    """Wraps batch_price_unmatched so a real failure (timeout, malformed
-    output) surfaces as a visible assumption instead of looking identical to
-    "nothing needed custom pricing"."""
+    """Prices the unmatched items in groups, side by side, within what is left of the draft's time. Whatever fails or is
+    late surfaces as a visible assumption instead of looking identical to "nothing needed custom pricing"."""
     if not (unmatched_items and catalog_context):
         return []
     from app.services.custom_work_service import (
@@ -1239,20 +1246,46 @@ def _price_unmatched_items_safely(
         batch_price_unmatched,
     )
 
+    groups = [
+        unmatched_items[index : index + PRICING_GROUP_SIZE]
+        for index in range(0, len(unmatched_items), PRICING_GROUP_SIZE)
+    ]
+    elapsed = 0.0 if started is None else time.monotonic() - started
+    time_left = PRICING_DEADLINE_SECONDS - elapsed
+    pool = ThreadPoolExecutor(max_workers=min(PREVIEW_BATCH_WORKERS, len(groups)))
     try:
-        return batch_price_unmatched(unmatched_items, catalog_context)
-    except CustomPricingUnavailable:
+        futures = [
+            pool.submit(batch_price_unmatched, group, catalog_context)
+            for group in groups
+            if time_left > 0
+        ]
+        done, _ = wait(futures, timeout=max(time_left, 0))
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+
+    priced: list[CustomPricedRow] = []
+    unpriced = 0
+    for index, group in enumerate(groups):
+        future = futures[index] if index < len(futures) else None
+        if future not in done:
+            unpriced += len(group)
+            continue
+        try:
+            priced.extend(future.result())
+        except CustomPricingUnavailable:
+            unpriced += len(group)
+    if unpriced:
         assumptions.append(
             PreviewAssumption(
                 text=(
-                    f"Custom pricing could not be generated for {len(unmatched_items)} unmatched "
+                    f"Custom pricing could not be generated for {unpriced} unmatched "
                     "item(s) — AI pricing was unavailable. Price these manually or retry."
                 ),
                 kind="custom_pricing_failed",
                 severity="warning",
             )
         )
-        return []
+    return priced
 
 
 def _build_response_warnings(
@@ -2275,6 +2308,7 @@ def _match_scope_text(
 def _generate_llm_preview(
     request: PreviewRequest, client: LLMClient
 ) -> PreviewResponse:
+    started = time.monotonic()
     source_prompt, extracted_scope, input_mode = _resolve_preview_input(request)
     prompt = normalize_prompt(source_prompt)
     allow_profit_override = _allows_profit_override(prompt)
@@ -2518,7 +2552,7 @@ def _generate_llm_preview(
         build_scope_coverage_assumptions(source_prompt, matched_rows, extracted_scope)
     )
     custom_priced_rows = _price_unmatched_items_safely(
-        unmatched_items, request.catalog_context, assumptions
+        unmatched_items, request.catalog_context, assumptions, started
     )
     review_queue = _build_review_queue(matched_rows, unmatched_items, assumptions)
     coverage_prompts = _build_coverage_prompts(unmatched_items, assumptions)
