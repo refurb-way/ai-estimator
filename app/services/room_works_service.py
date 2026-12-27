@@ -127,6 +127,14 @@ unit the work is naturally measured in: "No." for things counted, "m²" for area
 
 Rules:
 - Only include works the person actually said. Never add a work that "would normally go with" another.
+- Never return a work the person said NOT to do ("don't paint the ceiling", "no new doors", "leave the floor as it is", "the
+  walls don't need plastering"): put those words in unresolved. "Paint the walls but not the ceiling" = paintWalls only.
+- A splashback (tiles behind a worktop, hob or basin) is never tileWalls, which would count every wall of the room: use
+  custom, custom_title "Tile the splashback", unit "m²", and typed_quantity only when the person said its area. Put a height
+  they gave in the note.
+- An area said with no surface named ("12.5 m² of tiles", "paint 30 square metres") is ONE custom work ("Tiling",
+  "Painting", unit "m²") with that typed_quantity and the note "Floor or walls? Not said". Never use one number for two works
+  or repeat it for several rooms: when one area was said for several together, leave typed_quantity null and say so in the note.
 - "Decorate" or "paint the room" with no part named = paintWalls and paintCeiling. "Skim" means plaster. "Tanking" is
   waterproofing: custom. "Retile" = tile.
 - rooms: names copied exactly from the list. "Everywhere", "all rooms", "throughout" = every room, less any the person
@@ -177,6 +185,7 @@ def _llm_parse(request: RoomWorksRequest) -> _LLMOutput:
         responses_api = getattr(client, "responses", None)
         if callable(getattr(responses_api, "parse", None)):
             response = client.responses.parse(
+                store=False,  # OpenAI keeps no answer history of it
                 model=settings.openai_model,
                 input=messages,
                 text_format=_LLMOutput,
