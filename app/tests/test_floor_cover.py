@@ -1,0 +1,157 @@
+from __future__ import annotations
+
+import pytest
+
+from app.schemas import CandidateRow, PreviewMatchedRow, PreviewUnmatchedItem
+from app.services.floor_cover import keep_unnamed_floor_covering
+
+SCOPE = """3. Flooring
+• Remove the existing flooring in the agreed rooms.
+• Prepare the subfloor and install replacement flooring in the agreed rooms.
+• Replace skirting boards in those rooms."""
+
+
+def _work(code: str, name: str, **extra) -> CandidateRow:
+    return CandidateRow(
+        INSIDEQUOTESGUID=f"row-{code}",
+        WorkName=name,
+        Unit="m²",
+        WorkLabourCost=10,
+        WorkMatCost=5,
+        **extra,
+    )
+
+
+WORKS = [
+    _work("strip-carpet", "Carpet & underlay stripping"),
+    _work("strip-laminate", "Laminate floor stripping"),
+    _work("boards-out", "Floor boards  removal"),
+    _work("engineered", "Hard/engineered wood floor install, glued"),
+    _work("laminate", "Laminate (click system) floor install (Client supply)"),
+    _work("chipboard", "Board up with chipboard (T&G 18mm, glued)"),
+]
+
+
+def _row(
+    code: str, name: str, confidence: float, *, quantity: float = 0, source: str = ""
+) -> PreviewMatchedRow:
+    return PreviewMatchedRow(
+        INSIDEQUOTESGUID=f"row-{code}",
+        WorkName=name,
+        Unit="m²",
+        AREA="Agreed rooms",
+        QUANTITY=quantity,
+        PROFIT=20,
+        LabourMarkup=15,
+        MaterialMarkup=10,
+        WorkLabourCost=10,
+        WorkMatCost=5,
+        WorkOtherCost=0,
+        WorkQTYforNorm=1,
+        ClientCostPerUnit=20,
+        ClientTotalCost=20 * quantity,
+        Confidence=confidence,
+        NeedsReview=confidence < 0.9,
+        SourceSnippet=source,
+    )
+
+
+def test_adds_one_covering_work_for_each_open_request_and_ticks_it():
+    subfloor = _row(
+        "chipboard",
+        "Board up with chipboard (T&G 18mm, glued)",
+        0.62,
+        source="• Prepare the subfloor and install replacement flooring in the agreed rooms.",
+    )
+    rows = [_row("boards-out", "Floor boards  removal", 0.73), subfloor]
+
+    added = keep_unnamed_floor_covering(rows, [], SCOPE, WORKS)
+
+    assert [row.INSIDEQUOTESGUID for row in added] == [
+        "row-strip-laminate",
+        "row-laminate",
+    ]
+    for row in added:
+        assert (row.QUANTITY, row.Confidence, row.NeedsReview) == (0, 0.75, True)
+        assert row.ReviewReason.startswith("Needs measurement:")
+        assert "not stated" in row.ReviewReason
+    assert added[1].AREA == "Agreed rooms"
+    # The model's own doubtful picks are left as they were.
+    assert [row.Confidence for row in rows[:2]] == [0.73, 0.62]
+
+
+def test_ticks_the_models_doubtful_covering_instead_of_adding_a_second_one():
+    rows = [
+        _row(
+            "engineered", "Hard/engineered wood floor install, glued", 0.62, quantity=70
+        )
+    ]
+
+    added = keep_unnamed_floor_covering(
+        rows, [], "Install new flooring throughout.", WORKS
+    )
+
+    assert added == []
+    assert rows[0].Confidence == 0.75
+    assert rows[0].ReviewReason.startswith("Check the flooring type:")
+
+
+def test_an_added_work_takes_its_line_off_the_unmatched_list():
+    unmatched = [
+        PreviewUnmatchedItem(
+            source_text="•  Remove the existing floor finishes.", reason="no row"
+        ),
+        PreviewUnmatchedItem(source_text="Build two wardrobes.", reason="no row"),
+    ]
+
+    keep_unnamed_floor_covering(
+        [], unmatched, "• Remove the existing floor finishes.", WORKS
+    )
+
+    assert [item.source_text for item in unmatched] == ["Build two wardrobes."]
+
+
+@pytest.mark.parametrize(
+    "scope",
+    [
+        "Install engineered wood flooring in the hall.",
+        "Remove the existing carpet flooring.",
+        "Master bedroom: exclude floor replacement.",
+        "Do not install new flooring in the kitchen.",
+        "New flooring will be fitted by others.",
+        "Please separate flooring supply from installation costs.",
+        "Kitchen flooring and its installation sequence will need coordinating.",
+        "Identify any damaged flooring, and price repairs separately.",
+        "Protect the existing flooring.",
+    ],
+)
+def test_adds_nothing_when_the_kind_is_named_or_no_work_is_asked(scope):
+    rows: list[PreviewMatchedRow] = []
+
+    assert keep_unnamed_floor_covering(rows, [], scope, WORKS) == []
+    assert rows == []
+
+
+def test_keeps_the_models_confident_picks():
+    rows = [
+        _row("boards-out", "Floor boards  removal", 0.9),
+        _row("engineered", "Hard/engineered wood floor install, glued", 0.95),
+    ]
+
+    assert keep_unnamed_floor_covering(rows, [], SCOPE, WORKS) == []
+    assert [row.Confidence for row in rows] == [0.9, 0.95]
+
+
+def test_does_not_guess_between_several_works_it_has_no_preference_for():
+    works = [
+        _work("engineered", "Hard/engineered wood floor install, glued"),
+        _work("chevron", "Hard/engineered wood floor install - chevron"),
+    ]
+
+    assert keep_unnamed_floor_covering([], [], "Install new flooring.", works) == []
+    assert (
+        keep_unnamed_floor_covering([], [], "Install new flooring.", works[:1])[
+            0
+        ].INSIDEQUOTESGUID
+        == "row-engineered"
+    )

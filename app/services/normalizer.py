@@ -122,6 +122,16 @@ _PHRASE_ALIASES = {
     "temporary works": "propping",
     "down pipe": "downpipe",
     "down pipes": "downpipe",
+    # The library writes "Down lights", a scope "downlights".
+    "down light": "downlight",
+    "down lights": "downlight",
+    # Other words the library writes in two parts and a client writes in one; both forms are kept.
+    "dish washer": "dishwasher dish washer",
+    "door bell": "doorbell door bell",
+    "window sill": "windowsill window sill",
+    "wall paper": "wallpaper wall paper",
+    "brick work": "brickwork brick work",
+    "dry lining": "drylining dry lining",
     "take out": "remove",
     "tear out": "remove",
     "rip out": "remove",
