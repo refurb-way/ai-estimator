@@ -1,0 +1,161 @@
+"""Floor covering the scope asks for without saying which kind.
+
+"Remove the existing flooring" and "install replacement flooring" are plain requests for work, but the model cannot
+tell carpet from laminate, so it picks a floor covering work below the confidence at which the draft ticks a row, or
+picks only the subfloor boards. Either way the floor drops out of the price. Here one covering work is assumed, ticked
+and flagged, for the person to change.
+"""
+
+from __future__ import annotations
+
+import re
+
+from app.schemas import (
+    CandidateRow,
+    LLMPreviewMatchedRow,
+    PreviewMatchedRow,
+    PreviewUnmatchedItem,
+)
+from app.services.preview_validator import validate_and_materialize_match
+
+# The confidence at which the draft ticks a row by itself.
+_TICKED_CONFIDENCE = 0.75
+
+_COVERING = r"(?:flooring|floor\s+coverings?|floor\s+finish(?:es)?)"
+_LAY_REQUEST = re.compile(
+    rf"\b(?:install|lay|fit|put\s+down|replace|renew)\b[^,:]{{0,45}}?\b{_COVERING}\b"
+    r"|\bflooring\b[^,:]{0,30}?\b(?:to\s+be\s+)?(?:installed|laid|fitted)\b",
+    re.IGNORECASE,
+)
+_REMOVE_REQUEST = re.compile(
+    rf"\b(?:remove|strip(?:\s+(?:out|up))?|take\s+up|lift)\b[^,:]{{0,30}}?\b(?:existing|old)\s+{_COVERING}\b",
+    re.IGNORECASE,
+)
+_NOT_WANTED = re.compile(
+    r"\bexclud|\bdo\s+not\b|\bdon't\b|\bnot\s+(?:required|included|needed)\b|\bno\s+new\b|\bby\s+others\b",
+    re.IGNORECASE,
+)
+_KIND_NAMED = re.compile(
+    r"laminate|\bwood|timber|engineered|vinyl|\blvt\b|carpet|\btil(?:e|es|ing)\b|parquet|herringbone|chevron"
+    r"|resin|screed|chipboard|plywood|\blino|\bstone\b",
+    re.IGNORECASE,
+)
+
+_LAYING_WORK = re.compile(r"floor\w*\s+(?:install|fitting|laying)", re.IGNORECASE)
+_STRIPPING_WORK = re.compile(
+    r"(?:carpet|laminate|vinyl|flooring|\blino)\b.*\b(?:stripping|removal)",
+    re.IGNORECASE,
+)
+# Lifting the boards also answers a removal request, if the model is sure of it. It is never ticked from here: with an
+# open request the boards are more likely to stay.
+_BOARD_REMOVAL = re.compile(r"floor\s*boards?\s+removal", re.IGNORECASE)
+# Which covering to assume when the company's works offer several.
+_LAYING_PREFERENCE = ("laminate",)
+_STRIPPING_PREFERENCE = ("laminate", "carpet")
+
+
+def _requests(scope_text: str, pattern: re.Pattern) -> list[str]:
+    """The sentences that ask for this work and leave the kind of covering open."""
+    return [
+        sentence.strip()
+        for sentence in re.split(r"[\n;!?]+|\.(?!\d)", scope_text or "")
+        if pattern.search(sentence)
+        and not _NOT_WANTED.search(sentence)
+        and not _KIND_NAMED.search(sentence)
+    ]
+
+
+def _assumed_work(
+    candidates: list[CandidateRow], work: re.Pattern, preference: tuple[str, ...]
+) -> CandidateRow | None:
+    offered = [
+        row
+        for row in candidates
+        if work.search(row.WorkName) and row.GuardrailCode != "do_not_include"
+    ]
+    for word in preference:
+        for row in offered:
+            if word in row.WorkName.lower():
+                return row
+    return offered[0] if len(offered) == 1 else None
+
+
+def _is_ticked(row: PreviewMatchedRow) -> bool:
+    return not row.NeedsReview or row.Confidence >= _TICKED_CONFIDENCE
+
+
+def _reason(quantity: float) -> str:
+    assumed = "the kind of flooring is not stated, so this one is assumed. Change it if the client wants another"
+    if quantity:
+        return f"Check the flooring type: {assumed}."
+    return f"Needs measurement: {assumed}, and enter the floor area."
+
+
+def _core(text: str) -> str:
+    """A scope line without its bullet and punctuation, to compare two quotes of it."""
+    return " ".join(re.findall(r"[a-z0-9]+", text.lower()))
+
+
+def keep_unnamed_floor_covering(
+    rows: list[PreviewMatchedRow],
+    unmatched: list[PreviewUnmatchedItem],
+    scope_text: str,
+    candidates: list[CandidateRow],
+) -> list[PreviewMatchedRow]:
+    """Tick, or add, one covering work for each open request. Returns the rows that were added.
+
+    Changes `rows` and `unmatched` in place: a line that an added work now covers is no longer unmatched.
+    """
+    added: list[PreviewMatchedRow] = []
+    for pattern, work, also_answers, preference in (
+        (_REMOVE_REQUEST, _STRIPPING_WORK, _BOARD_REMOVAL, _STRIPPING_PREFERENCE),
+        (_LAY_REQUEST, _LAYING_WORK, None, _LAYING_PREFERENCE),
+    ):
+        sentences = _requests(scope_text, pattern)
+        if not sentences or (
+            also_answers
+            and any(
+                also_answers.search(row.WorkName) and _is_ticked(row) for row in rows
+            )
+        ):
+            continue
+        matched = [row for row in rows if work.search(row.WorkName)]
+        if matched:
+            if any(_is_ticked(row) for row in matched):
+                continue
+            row = max(matched, key=lambda item: item.Confidence)
+            row.Confidence = _TICKED_CONFIDENCE
+            row.ReviewReason = _reason(row.QUANTITY)
+        else:
+            candidate = _assumed_work(candidates, work, preference)
+            if candidate is None:
+                continue
+            row, _ = validate_and_materialize_match(
+                llm_row=LLMPreviewMatchedRow(
+                    INSIDEQUOTESGUID=candidate.INSIDEQUOTESGUID,
+                    QUANTITY=0,
+                    Confidence=_TICKED_CONFIDENCE,
+                    NeedsReview=True,
+                ),
+                candidate_lookup={candidate.INSIDEQUOTESGUID: candidate},
+                allow_unmeasured=True,
+            )
+            row.ReviewReason = _reason(0)
+            row.SourceSnippet = sentences[0]
+            row.AREA = next(
+                (
+                    other.AREA
+                    for other in rows
+                    if _core(sentences[0]) in _core(other.SourceSnippet or "")
+                ),
+                "",
+            )
+            rows.append(row)
+            added.append(row)
+        asked = [_core(sentence) for sentence in sentences]
+        unmatched[:] = [
+            item
+            for item in unmatched
+            if not any(line in _core(item.source_text) for line in asked)
+        ]
+    return added

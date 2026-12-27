@@ -37,6 +37,7 @@ from app.services.candidate_shortlist import (
     _extract_active_sections,
     shortlist_candidates,
 )
+from app.services.floor_cover import keep_unnamed_floor_covering
 from app.services.llm_client import LLMClient
 from app.services.normalizer import (
     detect_area,
@@ -51,6 +52,7 @@ from app.services.normalizer import (
 from app.services.prompt_builder import build_preview_user_message
 from app.services.scope_coverage import build_scope_coverage_assumptions
 from app.services.scope_extractor import extract_scope
+from app.services.socket_count import count_sockets_once
 from app.services.strip_extras import OPTIONAL_PREFIX, mark_optional_stripping
 from app.services.unit_check import unit_family_mismatch
 from app.services.scope_matching import (
@@ -825,6 +827,17 @@ def _apply_guardrail_policy(
     return False, assumptions, None
 
 
+_UFH_NAMED = re.compile(r"under[\s-]?floor\s+heating|\bufh\b", re.IGNORECASE)
+
+
+def _is_measured_ufh(row: PreviewMatchedRow) -> bool:
+    return (
+        row.Unit in {"m²", "m2"}
+        and row.QUANTITY > 0
+        and bool(_UFH_NAMED.search(row.SourceSnippet or ""))
+    )
+
+
 def _apply_specialist_trade_review(
     matched_row: PreviewMatchedRow,
     *,
@@ -890,7 +903,13 @@ def _apply_specialist_trade_review(
 
     if specialist_reasons:
         matched_row.NeedsReview = True
-        matched_row.Confidence = min(matched_row.Confidence, 0.74)
+        # Underfloor heating the scope names with its area is asked for, not guessed: it stays flagged but is ticked.
+        cap = (
+            0.75
+            if len(specialist_reasons) == 1 and _is_measured_ufh(matched_row)
+            else 0.74
+        )
+        matched_row.Confidence = min(matched_row.Confidence, cap)
         for reason in specialist_reasons:
             matched_row.ReviewReason = _append_review_reason(
                 matched_row.ReviewReason, reason
@@ -2570,16 +2589,32 @@ def _generate_llm_preview(
         assumptions.extend(validation_assumptions)
         picked.setdefault(llm_row.INSIDEQUOTESGUID, []).append(pick)
 
+    scope_as_written = "\n".join(
+        [request.prompt, *(a.value for a in request.clarification_answers)]
+    )
+    count_sockets_once(matched_rows, scope_as_written)
+    works_offered = {row.INSIDEQUOTESGUID: row for row in request.candidate_rows}
+    for row in keep_unnamed_floor_covering(
+        matched_rows, unmatched_items, scope_as_written, request.candidate_rows
+    ):
+        if extracted_scope:
+            section_match = match_row_to_extracted_section(
+                works_offered[row.INSIDEQUOTESGUID],
+                extracted_scope,
+                " ".join(filter(None, [row.AREA, row.WorkName])),
+            )
+            if section_match:
+                row.MatchedSectionKey = section_match.key
+                row.MatchedSectionTitle = section_match.title
+                row.MatchedSectionOrder = section_match.order
+
     summary_text = (
         f"Matched {len(matched_rows)} works, {len(unmatched_items)} items need review."
         if matched_rows or unmatched_items
         else "No matches were produced."
     )
 
-    mark_optional_stripping(
-        matched_rows,
-        "\n".join([request.prompt, *(a.value for a in request.clarification_answers)]),
-    )
+    mark_optional_stripping(matched_rows, scope_as_written)
 
     assumptions.extend(
         build_scope_coverage_assumptions(source_prompt, matched_rows, extracted_scope)
