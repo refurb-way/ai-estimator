@@ -62,6 +62,14 @@ FURNITURE: dict[str, tuple[str, str]] = {
     "rug": ("rug", "rugs"),
 }
 
+# Small appliances on worktops. Only named in the prompt: not looked for in a photo, which older apps could not read.
+SMALL_THINGS: dict[str, tuple[str, str]] = {
+    "microwave": ("microwave", "microwaves"),
+    "kettle": ("kettle", "kettles"),
+    "toaster": ("toaster", "toasters"),
+    "coffeeMachine": ("coffee machine", "coffee machines"),
+}
+
 PROBLEM_KINDS = (
     "extra_furniture",
     "missing_furniture",
@@ -93,13 +101,12 @@ def floor_text(code: str, pattern: str, colour: str) -> str | None:
 
 
 def furniture_text(codes: list[str]) -> str:
+    words = FURNITURE | SMALL_THINGS
     counts: dict[str, int] = {}
     for code in codes:
-        if code in FURNITURE:
+        if code in words:
             counts[code] = counts.get(code, 0) + 1
-    return ", ".join(
-        FURNITURE[code][0] if n == 1 else f"{n} {FURNITURE[code][1]}" for code, n in counts.items()
-    )
+    return ", ".join(words[code][0] if n == 1 else f"{n} {words[code][1]}" for code, n in counts.items())
 
 
 def picture_prompt(*, view: str, style: str, floor: str | None, furniture: str, wish: str) -> str:
