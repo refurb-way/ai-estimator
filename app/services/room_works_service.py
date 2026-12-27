@@ -177,6 +177,7 @@ def _llm_parse(request: RoomWorksRequest) -> _LLMOutput:
         responses_api = getattr(client, "responses", None)
         if callable(getattr(responses_api, "parse", None)):
             response = client.responses.parse(
+                store=False,  # OpenAI keeps no answer history of it
                 model=settings.openai_model,
                 input=messages,
                 text_format=_LLMOutput,

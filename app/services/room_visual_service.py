@@ -338,6 +338,7 @@ class RoomVisualService:
         client = self.client
         answer = call_with_request_retries(
             lambda: client.responses.create(
+                store=False,  # OpenAI keeps no answer history of it
                 model=TEXT_MODEL,
                 input=[{"role": "user", "content": content}],
                 text={"format": {"type": "json_schema", "name": name, "strict": True, "schema": schema}},

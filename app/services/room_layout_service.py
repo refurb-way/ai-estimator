@@ -240,6 +240,7 @@ class RoomLayoutService:
             {"role": "user", "content": json.dumps(data, ensure_ascii=False, indent=1)},
         ]
         response = self.client.with_options(timeout=20, max_retries=0).responses.parse(
+            store=False,  # OpenAI keeps no answer history of it
             model=self.model,
             input=messages,
             text_format=_LLMChoices,
@@ -301,6 +302,7 @@ class RoomLayoutService:
 
         if self._supports_responses_parse():
             response = self.client.responses.parse(
+                store=False,  # OpenAI keeps no answer history of it
                 model=self.model,
                 input=messages,
                 text_format=_LLMLayoutOutput,

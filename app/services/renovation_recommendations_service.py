@@ -162,6 +162,7 @@ class RenovationRecommendationsService:
 
         if self._supports_responses_parse():
             response = self.client.responses.parse(
+                store=False,  # OpenAI keeps no answer history of it
                 model=self.model,
                 input=messages,
                 text_format=_LLMRecommendationsOutput,
