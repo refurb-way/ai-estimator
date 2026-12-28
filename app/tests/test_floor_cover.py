@@ -155,3 +155,24 @@ def test_does_not_guess_between_several_works_it_has_no_preference_for():
         ].INSIDEQUOTESGUID
         == "row-engineered"
     )
+
+
+def test_an_added_work_takes_the_floor_area_its_line_states():
+    (row,) = keep_unnamed_floor_covering(
+        [], [], "• Replace the flooring in the hallway, 20 m².", WORKS
+    )
+    assert row.QUANTITY == 20
+    assert row.ClientTotalCost > 0
+    assert row.ReviewReason.startswith("Check the flooring type")
+
+
+def test_a_line_the_model_quotes_without_its_area_also_leaves_the_unmatched_list():
+    unmatched = [
+        PreviewUnmatchedItem(
+            source_text="Replace the flooring in the hallway", reason="kind not stated"
+        )
+    ]
+    keep_unnamed_floor_covering(
+        [], unmatched, "• Replace the flooring in the hallway, 20 m².", WORKS
+    )
+    assert unmatched == []
