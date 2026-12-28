@@ -54,6 +54,7 @@ from app.services.scope_coverage import build_scope_coverage_assumptions
 from app.services.scope_extractor import extract_scope
 from app.services.socket_count import count_sockets_once
 from app.services.strip_extras import OPTIONAL_PREFIX, mark_optional_stripping
+from app.services.ufh_summary import count_underfloor_heating_once
 from app.services.unit_check import unit_family_mismatch
 from app.services.scope_matching import (
     build_scope_matching_context,
@@ -1531,6 +1532,17 @@ def _names_different_subjects(name_a: str, name_b: str) -> bool:
     )
 
 
+def _is_same_work_elsewhere(row_a: PreviewMatchedRow, row_b: PreviewMatchedRow) -> bool:
+    """One work kept for two named places ("strip the floor" in the kitchen and in the hallway): not counted twice."""
+    area_a = (row_a.AREA or "").strip().lower()
+    area_b = (row_b.AREA or "").strip().lower()
+    return (
+        row_a.INSIDEQUOTESGUID.split("#")[0] == row_b.INSIDEQUOTESGUID.split("#")[0]
+        and bool(area_a and area_b)
+        and area_a != area_b
+    )
+
+
 def _build_duplicate_flags(
     matched_rows: list[PreviewMatchedRow],
 ) -> list[PreviewDuplicateFlag]:
@@ -1565,6 +1577,8 @@ def _build_duplicate_flags(
             for j in range(i + 1, len(rows)):
                 row_a, row_b = rows[i], rows[j]
                 if row_a.INSIDEQUOTESGUID == row_b.INSIDEQUOTESGUID:
+                    continue
+                if _is_same_work_elsewhere(row_a, row_b):
                     continue
                 name_a = _normalize_work_name_for_duplicate_check(row_a.WorkName)
                 name_b = _normalize_work_name_for_duplicate_check(row_b.WorkName)
@@ -2593,6 +2607,7 @@ def _generate_llm_preview(
         [request.prompt, *(a.value for a in request.clarification_answers)]
     )
     count_sockets_once(matched_rows, scope_as_written)
+    count_underfloor_heating_once(matched_rows)
     works_offered = {row.INSIDEQUOTESGUID: row for row in request.candidate_rows}
     for row in keep_unnamed_floor_covering(
         matched_rows, unmatched_items, scope_as_written, request.candidate_rows

@@ -264,6 +264,11 @@ def _score_candidate(
     return overlap + phrase_bonus + bm25 * 2 + unit_bonus
 
 
+# A company's groups can be very uneven (the installed library keeps 84 works under "Miscellaneous", underfloor heating
+# among them), and dealing places out group by group then drops a line's best match. These few are always offered.
+_BEST_ROWS_PER_SEGMENT = 6
+
+
 def _group_key(row: CandidateRow) -> str:
     return (row.WorkGroupName or "__ungrouped__").strip().lower() or "__ungrouped__"
 
@@ -671,6 +676,8 @@ def shortlist_candidates(
             continue
         best_scores[row.INSIDEQUOTESGUID] = (score, row)
 
+    # The best few works for each line, whatever group they sit in: see _BEST_ROWS_PER_SEGMENT.
+    ranked_segments: list[list[tuple[float, CandidateRow]]] = []
     for segment in segments:
         segment_terms = _folded_terms(segment)
         segment_tokens = _expanded_tokens(tokenize_terms(segment) + segment_terms)
@@ -692,9 +699,9 @@ def shortlist_candidates(
             if score > 0:
                 scored_for_segment.append((score, row))
 
-        for score, row in sorted(
-            scored_for_segment, key=lambda item: item[0], reverse=True
-        )[:per_segment_limit]:
+        ranked = sorted(scored_for_segment, key=lambda item: item[0], reverse=True)
+        ranked_segments.append(ranked[:_BEST_ROWS_PER_SEGMENT])
+        for score, row in ranked[:per_segment_limit]:
             current = best_scores.get(row.INSIDEQUOTESGUID)
             if current is None or score > current[0]:
                 best_scores[row.INSIDEQUOTESGUID] = (score, row)
@@ -716,14 +723,26 @@ def shortlist_candidates(
         limit=limit,
         min_per_section=_MIN_ROWS_PER_ACTIVE_SECTION,
     )
+    # Every line's first choice, then every line's second and so on, in at most half of the list.
+    best_per_segment: dict[str, CandidateRow] = {}
+    for rank in range(_BEST_ROWS_PER_SEGMENT):
+        for ranked in ranked_segments:
+            if rank >= len(ranked) or len(best_per_segment) >= limit // 2:
+                continue
+            row = ranked[rank][1]
+            if row.INSIDEQUOTESGUID not in section_priority_ids:
+                best_per_segment.setdefault(row.INSIDEQUOTESGUID, row)
+    line_best_rows = list(best_per_segment.values())
+    taken_ids = section_priority_ids | set(best_per_segment)
     remaining_scored_rows = [
         (score, row)
         for score, row in scored_rows
-        if row.INSIDEQUOTESGUID not in section_priority_ids
+        if row.INSIDEQUOTESGUID not in taken_ids
     ]
-    shortlisted = section_priority_rows + _build_group_balanced_selection(
+    first_rows = section_priority_rows + line_best_rows
+    shortlisted = first_rows + _build_group_balanced_selection(
         remaining_scored_rows,
-        limit=max(limit - len(section_priority_rows), 0),
+        limit=max(limit - len(first_rows), 0),
         per_group_limit=base_group_limit,
         per_group_limit_overrides=active_group_limit_overrides,
     )

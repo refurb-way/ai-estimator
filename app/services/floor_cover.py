@@ -91,9 +91,25 @@ def _reason(quantity: float) -> str:
     return f"Needs measurement: {assumed}, and enter the floor area."
 
 
+_STATED_AREA = re.compile(r"(\d+(?:\.\d+)?)\s*(?:m²|m2\b|sqm|sq\.?\s*m)", re.IGNORECASE)
+
+
+def _stated_area(sentences: list[str]) -> float:
+    """The floor area, when one line asks for this and states exactly one; else 0."""
+    found = _STATED_AREA.findall(sentences[0]) if len(sentences) == 1 else []
+    return float(found[0]) if len(found) == 1 else 0
+
+
 def _core(text: str) -> str:
     """A scope line without its bullet and punctuation, to compare two quotes of it."""
     return " ".join(re.findall(r"[a-z0-9]+", text.lower()))
+
+
+def _quotes_one_of(item: str, asked: list[str]) -> bool:
+    """The unmatched item is one of these lines: the whole of it, or the line cut short (without its area)."""
+    return any(
+        line in item or (len(item.split()) >= 4 and item in line) for line in asked
+    )
 
 
 def keep_unnamed_floor_covering(
@@ -130,17 +146,18 @@ def keep_unnamed_floor_covering(
             candidate = _assumed_work(candidates, work, preference)
             if candidate is None:
                 continue
+            area = _stated_area(sentences) if candidate.Unit in {"m²", "m2"} else 0
             row, _ = validate_and_materialize_match(
                 llm_row=LLMPreviewMatchedRow(
                     INSIDEQUOTESGUID=candidate.INSIDEQUOTESGUID,
-                    QUANTITY=0,
+                    QUANTITY=area,
                     Confidence=_TICKED_CONFIDENCE,
                     NeedsReview=True,
                 ),
                 candidate_lookup={candidate.INSIDEQUOTESGUID: candidate},
                 allow_unmeasured=True,
             )
-            row.ReviewReason = _reason(0)
+            row.ReviewReason = _reason(area)
             row.SourceSnippet = sentences[0]
             row.AREA = next(
                 (
@@ -156,6 +173,6 @@ def keep_unnamed_floor_covering(
         unmatched[:] = [
             item
             for item in unmatched
-            if not any(line in _core(item.source_text) for line in asked)
+            if not _quotes_one_of(_core(item.source_text), asked)
         ]
     return added

@@ -135,6 +135,11 @@ _PHRASE_ALIASES = {
     "take out": "remove",
     "tear out": "remove",
     "rip out": "remove",
+    # The library writes "Water UFH", a client writes it out: without the short form the two never met.
+    "underfloor heating": "ufh",
+    "under floor heating": "ufh",
+    "under-floor heating": "ufh",
+    "ufh": "ufh underfloor",
     "plumb in": "connect",
     "plumbed in": "connect",
     "hook up": "connect",
