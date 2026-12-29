@@ -1524,6 +1524,12 @@ _DUPLICATE_SUBJECT_WORDS = frozenset(
 )
 
 
+# Words every fitting line shares: they say what is done, not what it is done to.
+_DUPLICATE_FITTING_WORDS = frozenset(
+    "client supply supplied install installation fit fitting connect connection hook hookup standard new".split()
+)
+
+
 def _names_different_subjects(name_a: str, name_b: str) -> bool:
     words_a, words_b = set(name_a.split()), set(name_b.split())
     return bool(
@@ -1589,10 +1595,14 @@ def _build_duplicate_flags(
                 similarity = SequenceMatcher(None, name_a, name_b).ratio()
                 if similarity < _DUPLICATE_NAME_SIMILARITY_THRESHOLD:
                     continue
-                shared_tokens = _significant_support_tokens(
-                    row_a.WorkName
-                ) & _significant_support_tokens(row_b.WorkName)
-                if len(shared_tokens) < _DUPLICATE_MIN_SHARED_TOKENS:
+                tokens_a = _significant_support_tokens(row_a.WorkName)
+                tokens_b = _significant_support_tokens(row_b.WorkName)
+                if len(tokens_a & tokens_b) < _DUPLICATE_MIN_SHARED_TOKENS:
+                    continue
+                # A bath and a toilet are both "install and connect (client supply)".
+                subject_a = tokens_a - _DUPLICATE_FITTING_WORDS
+                subject_b = tokens_b - _DUPLICATE_FITTING_WORDS
+                if subject_a and subject_b and not subject_a & subject_b:
                     continue
                 flags.append(
                     PreviewDuplicateFlag(

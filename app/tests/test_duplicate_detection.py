@@ -52,6 +52,19 @@ class TestBuildDuplicateFlags:
         assert {flags[0].row_a_guid, flags[0].row_b_guid} == {"row-1", "row-2"}
         assert flags[0].scope_label == "kitchen"
 
+    def test_different_fittings_sharing_the_install_wording_are_not_duplicates(self):
+        names = ["Bath", "Standard toilet", "Towel rail"]
+        rows = [
+            _matched_row(
+                guid=f"row-{index}",
+                work_name=f"{name} install and connect (Client supply)",
+                area="Bathroom",
+            )
+            for index, name in enumerate(names)
+        ]
+
+        assert _build_duplicate_flags(rows) == []
+
     def test_does_not_flag_different_rooms(self):
         rows = [
             _matched_row(
