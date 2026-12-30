@@ -111,14 +111,30 @@ def _core(text: str) -> str:
     return " ".join(re.findall(r"[a-z0-9]+", text.lower()))
 
 
-def _answered(sentence: str, rows: list[PreviewMatchedRow], work: re.Pattern) -> bool:
-    """A ticked work of this kind already quotes the line."""
-    return any(
-        work.search(row.WorkName)
-        and _is_ticked(row)
-        and _core(sentence) in _core(row.SourceSnippet or "")
+def _answered(
+    sentence: str,
+    rows: list[PreviewMatchedRow],
+    work: re.Pattern,
+    least_confidence: float,
+) -> bool:
+    """A work of this kind already quotes the line. The model's own doubtful pick is then ticked and flagged, rather
+    than a second, assumed work added beside it."""
+    quoting = [
+        row
         for row in rows
-    )
+        if work.search(row.WorkName)
+        and _core(sentence) in _core(row.SourceSnippet or "")
+    ]
+    if not quoting:
+        return False
+    if any(_is_ticked(row) for row in quoting):
+        return True
+    row = max(quoting, key=lambda item: item.Confidence)
+    if row.Confidence < least_confidence:
+        return False
+    row.Confidence = _TICKED_CONFIDENCE
+    row.ReviewReason = _reason(row.QUANTITY)
+    return True
 
 
 def _quotes_one_of(item: str, asked: list[str]) -> bool:
@@ -139,20 +155,30 @@ def keep_unnamed_floor_covering(
     Changes `rows` and `unmatched` in place: a line that an added work now covers is no longer unmatched.
     """
     added: list[PreviewMatchedRow] = []
-    for pattern, work, other_work, also_answers, preference in (
+    for pattern, work, other_work, also_answers, preference, least in (
         (
             _REMOVE_REQUEST,
             _STRIPPING_WORK,
             _OTHER_STRIPPING,
             _BOARD_REMOVAL,
             _STRIPPING_PREFERENCE,
+            # The model saw tiles or screed to take up: its pick beats an assumed laminate.
+            0.6,
         ),
-        (_LAY_REQUEST, _LAYING_WORK, _OTHER_LAYING, None, _LAYING_PREFERENCE),
+        # For laying, only a sure pick of another kind counts: tiles are not assumed on a doubt.
+        (
+            _LAY_REQUEST,
+            _LAYING_WORK,
+            _OTHER_LAYING,
+            None,
+            _LAYING_PREFERENCE,
+            _TICKED_CONFIDENCE,
+        ),
     ):
         sentences = [
             sentence
             for sentence in _requests(scope_text, pattern)
-            if not _answered(sentence, rows, other_work)
+            if not _answered(sentence, rows, other_work, least)
         ]
         if not sentences or (
             also_answers
