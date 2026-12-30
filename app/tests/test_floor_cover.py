@@ -198,3 +198,22 @@ def test_a_line_another_floor_work_answers_is_not_priced_twice():
         "- Remove the existing flooring in the agreed rooms"
     ]
     assert keep_unnamed_floor_covering([tiles], [], tiles.SourceSnippet, WORKS) == []
+
+
+def test_the_models_doubtful_stripping_is_ticked_instead_of_adding_laminate():
+    line = "- Remove the existing floor finishes."
+    tiles = _row("tiles", "Tiles stripping", 0.7, quantity=12, source=line)
+
+    assert keep_unnamed_floor_covering([tiles], [], line, WORKS) == []
+    assert tiles.Confidence == 0.75
+    assert tiles.ReviewReason.startswith("Check the flooring type:")
+
+
+def test_a_weak_stripping_pick_does_not_answer_the_line():
+    line = "- Remove the existing floor finishes."
+    tiles = _row("tiles", "Tiles stripping", 0.4, quantity=12, source=line)
+
+    added = keep_unnamed_floor_covering([tiles], [], line, WORKS)
+
+    assert [row.INSIDEQUOTESGUID for row in added] == ["row-strip-laminate"]
+    assert tiles.Confidence == 0.4
