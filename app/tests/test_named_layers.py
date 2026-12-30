@@ -1,5 +1,7 @@
-from app.schemas import PreviewMatchedRow
-from app.services.named_layers import tick_named_layers
+import pytest
+
+from app.schemas import CandidateRow, PreviewMatchedRow, PreviewUnmatchedItem
+from app.services.named_layers import add_flat_roof_waterproofing, tick_named_layers
 
 FLOOR = "New ground floor construction: structural floor, PIR insulation, underfloor heating and screed."
 ROOF = "New flat roof: timber joists, decking, insulation and waterproofing."
@@ -72,3 +74,58 @@ def test_a_layer_taken_out_or_under_another_floor_is_not_ticked():
     tick_named_layers(rows)
 
     assert [row.Confidence for row in rows] == [0.65] * 4
+
+
+WORKS = [
+    CandidateRow(
+        INSIDEQUOTESGUID=f"row-{name}",
+        WorkName=name,
+        Unit="m²",
+        WorkLabourCost=10,
+        WorkMatCost=5,
+    )
+    for name in ("GRP flat-roof weathering system", "Single ply membrane")
+]
+NEW_ROOF = (
+    "- New flat roof of 18 m²: timber joists, decking, insulation and waterproofing."
+)
+
+
+def test_waterproofing_the_model_did_not_pick_is_added_and_flagged():
+    unmatched = [
+        PreviewUnmatchedItem(source_text="waterproofing", reason="no match"),
+        PreviewUnmatchedItem(source_text="damp proof membrane", reason="no match"),
+    ]
+    rows = []
+
+    added = add_flat_roof_waterproofing(rows, unmatched, NEW_ROOF, WORKS)
+
+    assert [(r.WorkName, r.QUANTITY, r.Confidence) for r in added] == [
+        ("Single ply membrane", 18, 0.75)
+    ]
+    assert rows == added and added[0].ReviewReason.startswith("Check the type:")
+    assert [item.source_text for item in unmatched] == ["damp proof membrane"]
+
+
+def test_the_models_own_doubtful_membrane_is_ticked_not_doubled():
+    rows = [_row("Single ply membrane", NEW_ROOF, 0.5)]
+
+    assert add_flat_roof_waterproofing(rows, [], NEW_ROOF, WORKS) == []
+    assert [r.Confidence for r in rows] == [0.75]
+
+
+@pytest.mark.parametrize(
+    "scope",
+    [
+        "New flat roof with GRP waterproofing.",
+        "Repair the flat roof waterproofing.",
+        "Flat roof waterproofing by others.",
+        "New flat roof: joists and decking only.",
+        "Waterproofing to the bathroom floor.",
+    ],
+)
+def test_no_waterproofing_is_assumed_for_other_roof_lines(scope):
+    rows = []
+
+    assert add_flat_roof_waterproofing(rows, [], scope, WORKS) == []
+    assert rows == []

@@ -39,7 +39,10 @@ from app.services.candidate_shortlist import (
 )
 from app.services.floor_cover import keep_unnamed_floor_covering
 from app.services.llm_client import LLMClient
-from app.services.named_layers import tick_named_layers
+from app.services.named_layers import (
+    add_flat_roof_waterproofing,
+    tick_named_layers,
+)
 from app.services.normalizer import (
     detect_area,
     expand_tokens,
@@ -2708,9 +2711,14 @@ def _generate_llm_preview(
     count_sockets_once(matched_rows, scope_as_written)
     count_underfloor_heating_once(matched_rows)
     works_offered = {row.INSIDEQUOTESGUID: row for row in request.candidate_rows}
-    for row in keep_unnamed_floor_covering(
-        matched_rows, unmatched_items, scope_as_written, request.candidate_rows
-    ):
+    for row in [
+        *keep_unnamed_floor_covering(
+            matched_rows, unmatched_items, scope_as_written, request.candidate_rows
+        ),
+        *add_flat_roof_waterproofing(
+            matched_rows, unmatched_items, scope_as_written, request.candidate_rows
+        ),
+    ]:
         if extracted_scope:
             section_match = match_row_to_extracted_section(
                 works_offered[row.INSIDEQUOTESGUID],
