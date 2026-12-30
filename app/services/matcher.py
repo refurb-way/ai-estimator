@@ -53,13 +53,18 @@ from app.services.prompt_builder import build_preview_user_message
 from app.services.scope_coverage import build_scope_coverage_assumptions
 from app.services.scope_extractor import extract_scope
 from app.services.socket_count import count_sockets_once
-from app.services.strip_extras import OPTIONAL_PREFIX, mark_optional_stripping
+from app.services.strip_extras import (
+    OPTIONAL_PREFIX,
+    mark_optional_stripping,
+    mark_optional_wall_tiling,
+)
 from app.services.ufh_summary import count_underfloor_heating_once
 from app.services.unit_check import unit_family_mismatch
 from app.services.scope_matching import (
     build_scope_matching_context,
     is_extracted_context_segment,
     match_row_to_extracted_section,
+    TakeoffSuggestion,
     suggest_quantity_from_takeoff,
 )
 from app.services.generated_takeoff_defaults import (
@@ -2368,6 +2373,51 @@ def _match_scope_text(
     return llm_output, shortlist, accepted_examples, budget_assumptions
 
 
+def _floor_hint(work_name: str, snippet: str | None) -> str:
+    """The line that asked may say floor where the work name does not ("Tiles stripping")."""
+    name, line = work_name.lower(), (snippet or "").lower()
+    if "stripping" not in name or "floor" in name or "wall" in name:
+        return ""
+    return "floor" if "floor" in line and "wall" not in line else ""
+
+
+def _named_room_floor(
+    candidate: CandidateRow, place: str, snippet: str | None, extracted_scope
+) -> TakeoffSuggestion | None:
+    """A floor work placed in exactly one scheduled room takes that room's floor area.
+
+    Deliberately narrow: "New WC (utility room)", "Agreed rooms" or "Living room" name no scheduled
+    room, so they stay without a figure.
+    """
+    name = candidate.WorkName.lower()
+    if candidate.Unit not in {"m²", "m2"} or any(
+        word in name for word in ("wall", "ceiling", "repair", "patch")
+    ):
+        return None
+    if "floor" not in name and not _floor_hint(candidate.WorkName, snippet):
+        return None
+    place = " ".join(place.lower().split())
+    schedule = extracted_scope.room_takeoff
+    rooms = [room for room in schedule if room.name.lower() == place] or [
+        room
+        for room in schedule
+        if place in [part.strip() for part in room.name.lower().split("/")]
+    ]
+    if len(rooms) != 1 or not rooms[0].area_m2:
+        return None
+    room, quantity = rooms[0], float(rooms[0].area_m2)
+    return TakeoffSuggestion(
+        quantity=quantity,
+        needs_review=True,
+        review_reason=f"Quantity is the floor area of {room.name} from the room schedule. Check that the whole floor is meant.",
+        assumption=PreviewAssumption(
+            text=f"Quantity for '{candidate.WorkName}' is the floor area of {room.name}: {quantity:g}.",
+            kind="takeoff_quantity",
+            severity="warning",
+        ),
+    )
+
+
 def _generate_llm_preview(
     request: PreviewRequest, client: LLMClient
 ) -> PreviewResponse:
@@ -2470,10 +2520,19 @@ def _generate_llm_preview(
             and not earlier
         ):
             # Try to recover missing quantities from the structured takeoff before strict validation.
-            segment_hint = " ".join(filter(None, [llm_row.AREA, candidate.WorkName]))
+            segment_hint = " ".join(
+                filter(None, [llm_row.AREA, candidate.WorkName])
+            )
             takeoff_suggestion = suggest_quantity_from_takeoff(
                 candidate, extracted_scope, segment_hint
             )
+            if not takeoff_suggestion.quantity:
+                takeoff_suggestion = (
+                    _named_room_floor(
+                        candidate, llm_row.AREA, llm_row.SourceSnippet, extracted_scope
+                    )
+                    or takeoff_suggestion
+                )
             if takeoff_suggestion.quantity and takeoff_suggestion.quantity > 0:
                 effective_llm_row = llm_row.model_copy(
                     update={
@@ -2640,6 +2699,7 @@ def _generate_llm_preview(
     )
 
     mark_optional_stripping(matched_rows, scope_as_written)
+    mark_optional_wall_tiling(matched_rows)
 
     assumptions.extend(
         build_scope_coverage_assumptions(source_prompt, matched_rows, extracted_scope)

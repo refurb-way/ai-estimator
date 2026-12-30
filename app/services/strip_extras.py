@@ -3,6 +3,9 @@
 A "prepare and paint" work for a door, window or staircase already carries the preparation. A draft that also ticks
 door stripping and frame stripping prices the same doors three times. The stripping rows stay in the draft, unticked,
 unless the person's own words say the old paint has to come off.
+
+The same for tiling: where only floor tiles are asked for and a floor-only tiling row is already in the room, a
+"floor and wall tiling" row beside it would price that floor twice, so it stays unticked.
 """
 
 from __future__ import annotations
@@ -59,6 +62,32 @@ def _stripped_thing(name: str) -> str | None:
 def _paints(name: str, thing: str) -> bool:
     lowered = name.lower()
     return "prepare and paint" in lowered and thing in lowered and "sill" not in lowered
+
+
+_FLOOR_AND_WALL = re.compile(r"\bfloor\s+and\s+walls?\s+tiling\b", re.IGNORECASE)
+_FLOOR_ONLY = re.compile(r"\bfloor\s+tiling\b", re.IGNORECASE)
+WALL_TILING_REASON = (
+    f"{OPTIONAL_PREFIX} only floor tiles are asked for here, and floor tiling is already in the draft. "
+    "Tick this only if the walls are tiled too."
+)
+
+
+def mark_optional_wall_tiling(rows: list[PreviewMatchedRow]) -> None:
+    """One "lay floor tiles" line must not price the floor twice: untick "floor and wall tiling" beside "floor tiling"."""
+
+    def place(row: PreviewMatchedRow) -> str:
+        return (row.AREA or "").strip().lower()
+
+    floors = {place(row) for row in rows if _FLOOR_ONLY.search(row.WorkName)}
+    for row in rows:
+        if (
+            _FLOOR_AND_WALL.search(row.WorkName)
+            and place(row) in floors
+            and "wall" not in (row.SourceSnippet or "").lower()
+        ):
+            row.Confidence = min(row.Confidence, _UNTICKED_CONFIDENCE)
+            row.NeedsReview = True
+            row.ReviewReason = WALL_TILING_REASON
 
 
 def mark_optional_stripping(rows: list[PreviewMatchedRow], scope_text: str) -> None:
