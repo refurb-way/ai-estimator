@@ -47,3 +47,9 @@ def test_a_whole_system_row_alone_stays():
     rows = [_row(LOW_PROFILE, unit="No.", quantity=1, snippet=SUMMARY)]
     count_underfloor_heating_once(rows)
     assert len(rows) == 1
+
+
+def test_the_floor_area_put_in_as_a_number_of_systems_is_not_priced_again():
+    rows = _per_area() + [_row(LOW_PROFILE, unit="No.", quantity=61, snippet=SUMMARY)]
+    count_underfloor_heating_once(rows)
+    assert [r.WorkName for r in rows] == [SCREEDED, SCREEDED]

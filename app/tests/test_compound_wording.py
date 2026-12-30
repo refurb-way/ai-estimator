@@ -27,3 +27,8 @@ def test_a_work_written_in_two_words_meets_the_one_word_spelling(library, writte
         fold_plural(word) for word in tokenize(written)
     }
     assert shared & {"wallpaper", "windowsill", "dishwasher"}
+
+
+@pytest.mark.parametrize("written", ["Compacted sub-base", "a sub base", "subbase"])
+def test_a_sub_base_meets_the_librarys_subbase(written):
+    assert "subbase" in tokenize(written)

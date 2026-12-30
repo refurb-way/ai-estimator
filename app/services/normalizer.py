@@ -132,6 +132,9 @@ _PHRASE_ALIASES = {
     "wall paper": "wallpaper wall paper",
     "brick work": "brickwork brick work",
     "dry lining": "drylining dry lining",
+    # The library writes "subbase", a client "sub-base": the base under a patio never reached the model.
+    "sub base": "subbase sub base",
+    "sub-base": "subbase sub base",
     "take out": "remove",
     "tear out": "remove",
     "rip out": "remove",
