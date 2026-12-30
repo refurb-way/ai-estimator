@@ -176,3 +176,25 @@ def test_a_line_the_model_quotes_without_its_area_also_leaves_the_unmatched_list
         [], unmatched, "• Replace the flooring in the hallway, 20 m².", WORKS
     )
     assert unmatched == []
+
+
+def test_a_line_another_floor_work_answers_is_not_priced_twice():
+    scope = (
+        "- Remove the existing floor finishes.\n"
+        "- Remove the existing flooring in the agreed rooms."
+    )
+    tiles = _row(
+        "tiles",
+        "Tiles stripping",
+        0.83,
+        quantity=12,
+        source="- Remove the existing floor finishes.",
+    )
+    rows = [tiles]
+
+    added = keep_unnamed_floor_covering(rows, [], scope, WORKS)
+
+    assert [row.SourceSnippet for row in added] == [
+        "- Remove the existing flooring in the agreed rooms"
+    ]
+    assert keep_unnamed_floor_covering([tiles], [], tiles.SourceSnippet, WORKS) == []
