@@ -39,6 +39,7 @@ from app.services.candidate_shortlist import (
 )
 from app.services.floor_cover import keep_unnamed_floor_covering
 from app.services.llm_client import LLMClient
+from app.services.named_layers import tick_named_layers
 from app.services.normalizer import (
     detect_area,
     expand_tokens,
@@ -60,6 +61,7 @@ from app.services.strip_extras import (
 )
 from app.services.ufh_summary import count_underfloor_heating_once
 from app.services.unit_check import unit_family_mismatch
+from app.services.unmarked_rooms import leave_unmarked_rooms_empty
 from app.services.scope_matching import (
     build_scope_matching_context,
     is_extracted_context_segment,
@@ -323,6 +325,10 @@ def _is_another_surface(work_name: str, line: str, other_line: str) -> bool:
     surfaces = set(_SURFACE_RE.findall(line.lower()))
     other = set(_SURFACE_RE.findall(other_line.lower()))
     return bool(surfaces and other and not surfaces & other)
+
+
+# The confidence from which the draft ticks a row by itself.
+_SURE_PICK = 0.75
 
 
 def _is_another_place(
@@ -2487,6 +2493,13 @@ def _generate_llm_preview(
         if _says_whole_job(pick) and not llm_row.INSIDEQUOTESGUID.isdigit()
     }
 
+    # A sure pick of a work outranks a doubtful one for the same place, whichever piece came first: "11 sockets" must
+    # not be lost to a guess made for "electrical first and second fix".
+    sure: dict[str, list[tuple[str, str]]] = {}
+    for llm_row, pick in zip(llm_output.matched_rows, signatures):
+        if (llm_row.Confidence or 0) >= _SURE_PICK and not llm_row.INSIDEQUOTESGUID.isdigit():
+            sure.setdefault(llm_row.INSIDEQUOTESGUID, []).append(pick)
+
     for llm_row, pick in zip(llm_output.matched_rows, signatures):
         earlier = picked.get(llm_row.INSIDEQUOTESGUID, [])
         known = candidate_lookup.get(llm_row.INSIDEQUOTESGUID)
@@ -2497,10 +2510,27 @@ def _generate_llm_preview(
             and not _says_whole_job(pick)
             and not _is_another_surface(work_name, pick[1], covering[1])
         )
-        if covered or (
-            earlier
+        outranked = bool(
+            llm_row.Confidence is not None
+            and llm_row.Confidence < _SURE_PICK
+            # A whole-job pick covers the others: dropping it here would lose the work altogether.
+            and not _says_whole_job(pick)
+            and llm_row.INSIDEQUOTESGUID in sure
             and not _is_another_place(
-                llm_row.INSIDEQUOTESGUID, work_name, pick, earlier
+                llm_row.INSIDEQUOTESGUID,
+                work_name,
+                pick,
+                sure[llm_row.INSIDEQUOTESGUID],
+            )
+        )
+        if (
+            covered
+            or outranked
+            or (
+                earlier
+                and not _is_another_place(
+                    llm_row.INSIDEQUOTESGUID, work_name, pick, earlier
+                )
             )
         ):
             assumptions.append(
@@ -2700,6 +2730,8 @@ def _generate_llm_preview(
 
     mark_optional_stripping(matched_rows, scope_as_written)
     mark_optional_wall_tiling(matched_rows)
+    tick_named_layers(matched_rows)
+    leave_unmarked_rooms_empty(matched_rows, scope_as_written)
 
     assumptions.extend(
         build_scope_coverage_assumptions(source_prompt, matched_rows, extracted_scope)
