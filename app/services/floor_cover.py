@@ -49,6 +49,12 @@ _STRIPPING_WORK = re.compile(
 # Lifting the boards also answers a removal request, if the model is sure of it. It is never ticked from here: with an
 # open request the boards are more likely to stay.
 _BOARD_REMOVAL = re.compile(r"floor\s*boards?\s+removal", re.IGNORECASE)
+# A work of a named kind that already answers one line: "Tiles stripping" for "remove the existing floor finishes".
+# Adding an assumed covering beside it would price that line twice.
+_OTHER_STRIPPING = re.compile(
+    r"\b(?:tiles?|screed)\b.*\b(?:stripping|removal)\b", re.IGNORECASE
+)
+_OTHER_LAYING = re.compile(r"\bfloor\s+tiling\b", re.IGNORECASE)
 # Which covering to assume when the company's works offer several.
 _LAYING_PREFERENCE = ("laminate",)
 _STRIPPING_PREFERENCE = ("laminate", "carpet")
@@ -105,6 +111,16 @@ def _core(text: str) -> str:
     return " ".join(re.findall(r"[a-z0-9]+", text.lower()))
 
 
+def _answered(sentence: str, rows: list[PreviewMatchedRow], work: re.Pattern) -> bool:
+    """A ticked work of this kind already quotes the line."""
+    return any(
+        work.search(row.WorkName)
+        and _is_ticked(row)
+        and _core(sentence) in _core(row.SourceSnippet or "")
+        for row in rows
+    )
+
+
 def _quotes_one_of(item: str, asked: list[str]) -> bool:
     """The unmatched item is one of these lines: the whole of it, or the line cut short (without its area)."""
     return any(
@@ -123,11 +139,21 @@ def keep_unnamed_floor_covering(
     Changes `rows` and `unmatched` in place: a line that an added work now covers is no longer unmatched.
     """
     added: list[PreviewMatchedRow] = []
-    for pattern, work, also_answers, preference in (
-        (_REMOVE_REQUEST, _STRIPPING_WORK, _BOARD_REMOVAL, _STRIPPING_PREFERENCE),
-        (_LAY_REQUEST, _LAYING_WORK, None, _LAYING_PREFERENCE),
+    for pattern, work, other_work, also_answers, preference in (
+        (
+            _REMOVE_REQUEST,
+            _STRIPPING_WORK,
+            _OTHER_STRIPPING,
+            _BOARD_REMOVAL,
+            _STRIPPING_PREFERENCE,
+        ),
+        (_LAY_REQUEST, _LAYING_WORK, _OTHER_LAYING, None, _LAYING_PREFERENCE),
     ):
-        sentences = _requests(scope_text, pattern)
+        sentences = [
+            sentence
+            for sentence in _requests(scope_text, pattern)
+            if not _answered(sentence, rows, other_work)
+        ]
         if not sentences or (
             also_answers
             and any(
