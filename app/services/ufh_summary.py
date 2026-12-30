@@ -28,12 +28,15 @@ def count_underfloor_heating_once(rows: list[PreviewMatchedRow]) -> None:
     per_area = [row for row in ufh if row.Unit in _PER_AREA_UNITS and row.QUANTITY > 0]
     dropped: set[int] = set()
     for row in ufh:
-        if row.Unit in _PER_AREA_UNITS or row.QUANTITY != 1:
+        if row.Unit in _PER_AREA_UNITS:
             continue
         same_kind = [r for r in per_area if _is_electric(r) == _is_electric(row)]
         covered = sum(r.QUANTITY for r in same_kind)
         for found in _STATED_AREA.finditer(row.SourceSnippet or ""):
             area = float(found.group(1).replace(",", "."))
+            # One whole system, or the area itself put in as the number of systems.
+            if row.QUANTITY not in (1, area):
+                continue
             if same_kind and abs(covered - area) <= area * _SAME_AREA:
                 dropped.add(id(row))
                 note = (
