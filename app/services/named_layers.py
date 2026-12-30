@@ -2,16 +2,30 @@
 
 The model picks a work for it but, not knowing the kind, scores it below the confidence at which the draft ticks a row,
 so a layer the client asked for drops out of the price. As with an unnamed floor covering, that pick is ticked and
-flagged for the person to check. Only the model's own pick is ticked, never a work it did not choose, and never one
-whose kind differs from a kind the line does name.
+flagged for the person to check. Only the model's own pick is ticked, never one whose kind differs from a kind the
+line does name.
+
+Flat-roof waterproofing is also added when the model picked nothing for it: run after run of the same text it chose a
+membrane in one and left "waterproofing" unmatched in the others, and the roof's weathering dropped out of the price.
 """
 
 from __future__ import annotations
 
 import re
 
-from app.schemas import PreviewMatchedRow
-from app.services.floor_cover import _NOT_WANTED
+from app.schemas import (
+    CandidateRow,
+    LLMPreviewMatchedRow,
+    PreviewMatchedRow,
+    PreviewUnmatchedItem,
+)
+from app.services.floor_cover import (
+    _NOT_WANTED,
+    _assumed_work,
+    _core,
+    _stated_area,
+)
+from app.services.preview_validator import validate_and_materialize_match
 
 _TICKED_CONFIDENCE = 0.75
 # Below this the model doubts the work itself, not only its kind.
@@ -99,3 +113,84 @@ def tick_named_layers(rows: list[PreviewMatchedRow]) -> None:
             row.NeedsReview = True
             row.ReviewReason = _reason(row.QUANTITY)
             covered.add(line)
+
+
+_ROOF_WATERPROOFING_WORK = _pattern(
+    r"single ply membrane|\bgrp flat|\bepdm\b|\bfelt covering"
+)
+_FLAT_ROOF = _pattern(r"\bflat roof")
+_WATERPROOFING = _pattern(r"\bwaterproof|\broof covering")
+# A kind the line names, or work on the roof that is there, is the model's and the person's to price.
+_NOT_A_NEW_UNNAMED_ROOF = _pattern(
+    r"single ply|\bgrp\b|fibreglass|\bfelt\b|\bepdm\b|\blead\b|\bzinc\b|torch"
+    r"|\b(?:repair|patch|inspect|test|check|remove|strip|retain|existing)"
+)
+
+
+def add_flat_roof_waterproofing(
+    rows: list[PreviewMatchedRow],
+    unmatched: list[PreviewUnmatchedItem],
+    scope_text: str,
+    candidates: list[CandidateRow],
+) -> list[PreviewMatchedRow]:
+    """Tick, or add, one waterproofing work for a new flat roof of no stated kind. Returns the rows that were added.
+
+    Changes `rows` and `unmatched` in place.
+    """
+    sentences = [
+        sentence.strip()
+        for sentence in re.split(r"[\n;!?]+|\.(?!\d)", scope_text or "")
+        if _FLAT_ROOF.search(sentence)
+        and _WATERPROOFING.search(sentence)
+        and not _NOT_WANTED.search(sentence)
+        and not _NOT_A_NEW_UNNAMED_ROOF.search(sentence)
+    ]
+    if not sentences:
+        return []
+    added: list[PreviewMatchedRow] = []
+    picked = [row for row in rows if _ROOF_WATERPROOFING_WORK.search(row.WorkName)]
+    if picked:
+        if not any(row.Confidence >= _TICKED_CONFIDENCE for row in picked):
+            row = max(picked, key=lambda item: item.Confidence)
+            row.Confidence = _TICKED_CONFIDENCE
+            row.NeedsReview = True
+            row.ReviewReason = _reason(row.QUANTITY)
+    else:
+        candidate = _assumed_work(
+            candidates, _ROOF_WATERPROOFING_WORK, ("single ply", "grp")
+        )
+        if candidate is None:
+            return []
+        area = _stated_area(sentences) if candidate.Unit in {"m²", "m2"} else 0
+        row, _ = validate_and_materialize_match(
+            llm_row=LLMPreviewMatchedRow(
+                INSIDEQUOTESGUID=candidate.INSIDEQUOTESGUID,
+                QUANTITY=area,
+                Confidence=_TICKED_CONFIDENCE,
+                NeedsReview=True,
+            ),
+            candidate_lookup={candidate.INSIDEQUOTESGUID: candidate},
+            allow_unmeasured=True,
+        )
+        row.ReviewReason = _reason(area)
+        row.SourceSnippet = sentences[0]
+        row.AREA = next(
+            (
+                other.AREA
+                for other in rows
+                if _core(sentences[0]) in _core(other.SourceSnippet or "")
+            ),
+            "",
+        )
+        rows.append(row)
+        added.append(row)
+    asked = [_core(sentence) for sentence in sentences]
+    unmatched[:] = [
+        item
+        for item in unmatched
+        if not (
+            _WATERPROOFING.search(item.source_text)
+            and any(_core(item.source_text) in line for line in asked)
+        )
+    ]
+    return added
