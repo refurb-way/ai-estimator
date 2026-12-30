@@ -17,27 +17,51 @@ from app.schemas import (
     PreviewUnmatchedItem,
 )
 from app.services.preview_validator import validate_and_materialize_match
+from app.services.unmarked_rooms import _AREA, _value
 
 # The confidence at which the draft ticks a row by itself.
 _TICKED_CONFIDENCE = 0.75
 
 _COVERING = r"(?:flooring|floor\s+coverings?|floor\s+finish(?:es)?)"
+_OLD = r"(?:existing|old|current)"
+# Between the verb and "flooring": these words put the verb's work beside the floor, not on it ("heating beneath the
+# new floor finishes", "threshold strips between the flooring types").
+_SAME_WORK = (
+    r"(?:(?!\b(?:under(?!lay)\w*|beneath|below|after|before|between|once|where|heating|to\s+suit|to\s+match)\b)"
+    r"[^,:])"
+)
 _LAY_REQUEST = re.compile(
-    rf"\b(?:install|lay|fit|put\s+down|replace|renew)\b[^,:]{{0,45}}?\b{_COVERING}\b"
-    r"|\bflooring\b[^,:]{0,30}?\b(?:to\s+be\s+)?(?:installed|laid|fitted)\b",
+    r"\b(?:install(?:ing|ation\s+of)?|lay(?:ing(?:\s+of)?)?|fit(?:ting(?:\s+of)?)?|put\s+down|replace|renew)\b"
+    rf"{_SAME_WORK}{{0,45}}?\b{_COVERING}\b"
+    rf"|\b{_COVERING}\b[^,:]{{0,30}}?\b(?:to\s+be\s+)?(?:installed|laid|fitted)\b"
+    # "New flooring throughout", "Kitchen: replacement flooring".
+    rf"|(?:^|:)[\W\d]*(?:supply\s+and\s+)?(?:new|replacement)\s+{_COVERING}\b",
     re.IGNORECASE,
 )
 _REMOVE_REQUEST = re.compile(
-    rf"\b(?:remove|strip(?:\s+(?:out|up))?|take\s+up|lift)\b[^,:]{{0,30}}?\b(?:existing|old)\s+{_COVERING}\b",
+    r"\b(?:remov(?:e|al\s+of)|strip(?:\s+(?:out|up))?|take\s+up|lift|uplift|rip\s+up|pull\s+up|dispose\s+of)\b"
+    rf"[^,:]{{0,30}}?\b{_OLD}\s+{_COVERING}\b"
+    rf"|\b{_OLD}\s+{_COVERING}\b[^,:]{{0,30}}?\bto\s+be\s+(?:removed|taken\s+up|lifted|uplifted|stripped)\b",
     re.IGNORECASE,
 )
 _NOT_WANTED = re.compile(
-    r"\bexclud|\bdo\s+not\b|\bdon't\b|\bnot\s+(?:required|included|needed)\b|\bno\s+new\b|\bby\s+others\b",
+    r"\bexclud|\bomit|\bdo\s+not\b|\bdon't\b|\bnot\s+(?:required|included|needed|part\s+of)\b|\bno\s+new\b"
+    r"|\bby\s+others\b",
+    re.IGNORECASE,
+)
+# The client does the work, or the line only says when another work happens.
+_NOT_OUR_FLOOR_WORK = re.compile(
+    r"\b(?:laid|fitted|installed|done|carried\s+out|arranged)\s+by\s+(?:the\s+)?(?:client|owner|customer)\b"
+    r"|\b(?:client|owner|customer)\s+(?:will|to)\s+(?:supply\s+and\s+)?(?:lay|fit|install)\b"
+    r"|\b(?:myself|ourselves)\b"
+    r"|\b(?:no|without(?:\s+any)?)\s+(?:new\s+)?floor"
+    rf"|\b(?:after|before|once|until|when)\s+(?:the\s+)?(?:new\s+)?{_COVERING}\b",
     re.IGNORECASE,
 )
 _KIND_NAMED = re.compile(
-    r"laminate|\bwood|timber|engineered|vinyl|\blvt\b|carpet|\btil(?:e|es|ing)\b|parquet|herringbone|chevron"
-    r"|resin|screed|chipboard|plywood|\blino|\bstone\b",
+    r"laminate|\bwood|hardwood|softwood|\boak\b|timber|engineered|vinyl|\blvt\b|\bspc\b|karndean|amtico|carpet"
+    r"|\btil(?:e|es|ing)\b|porcelain|ceramic|\bslate\b|marble|terrazzo|microcement|epoxy|bamboo|\bcork\b|rubber"
+    r"|sisal|seagrass|parquet|herringbone|chevron|resin|screed|chipboard|plywood|\blino|\bstone\b",
     re.IGNORECASE,
 )
 
@@ -67,6 +91,7 @@ def _requests(scope_text: str, pattern: re.Pattern) -> list[str]:
         for sentence in re.split(r"[\n;!?]+|\.(?!\d)", scope_text or "")
         if pattern.search(sentence)
         and not _NOT_WANTED.search(sentence)
+        and not _NOT_OUR_FLOOR_WORK.search(sentence)
         and not _KIND_NAMED.search(sentence)
     ]
 
@@ -97,13 +122,18 @@ def _reason(quantity: float) -> str:
     return f"Needs measurement: {assumed}, and enter the floor area."
 
 
-_STATED_AREA = re.compile(r"(\d+(?:\.\d+)?)\s*(?:m²|m2\b|sqm|sq\.?\s*m)", re.IGNORECASE)
+# An area that is the size of something in the floor or roof, not of the floor or roof itself.
+_SIZE_OF_AN_OPENING = re.compile(
+    r"\s*(?:roof[\s-]?light|skylight|window|opening|lantern)", re.IGNORECASE
+)
 
 
 def _stated_area(sentences: list[str]) -> float:
-    """The floor area, when one line asks for this and states exactly one; else 0."""
-    found = _STATED_AREA.findall(sentences[0]) if len(sentences) == 1 else []
-    return float(found[0]) if len(found) == 1 else 0
+    """The area, when one line asks for this and states exactly one; else 0."""
+    found = list(_AREA.finditer(sentences[0])) if len(sentences) == 1 else []
+    if len(found) != 1 or _SIZE_OF_AN_OPENING.match(sentences[0], found[0].end()):
+        return 0
+    return _value(found[0].group(1))
 
 
 def _core(text: str) -> str:

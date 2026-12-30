@@ -217,3 +217,61 @@ def test_a_weak_stripping_pick_does_not_answer_the_line():
 
     assert [row.INSIDEQUOTESGUID for row in added] == ["row-strip-laminate"]
     assert tiles.Confidence == 0.4
+
+
+def _added_for(line):
+    added = keep_unnamed_floor_covering([], [], line, WORKS)
+    return [row.INSIDEQUOTESGUID for row in added]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Uplift and dispose of the existing flooring.",
+        "Existing flooring to be removed.",
+        "Removal of existing floor coverings.",
+    ],
+)
+def test_a_removal_worded_differently_is_priced(line):
+    assert _added_for(line) == ["row-strip-laminate"]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "New flooring throughout.",
+        "Kitchen: new flooring",
+        "Replacement flooring to the hallway.",
+        "Installation of new flooring.",
+        "New floor coverings to be fitted.",
+        "Prepare the floor before laying new flooring.",
+        "Install underlay and flooring.",
+        "Install new skirting and flooring.",
+    ],
+)
+def test_a_new_floor_worded_differently_is_priced(line):
+    assert _added_for(line) == ["row-laminate"]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Install underfloor heating beneath the new floor finishes.",
+        "Fit threshold strips between the flooring types.",
+        "Replace the skirting after the flooring.",
+        "Install new doors to suit the flooring.",
+        "Run the pipework before the flooring is laid.",
+        "Client will lay the new flooring.",
+        "Client to supply and fit the flooring.",
+        "New flooring to be laid by the client.",
+        "I will fit the new flooring myself.",
+        "Install porcelain flooring.",
+        "Install new Karndean flooring.",
+        "Fit new bamboo flooring.",
+        "Price the job without any new flooring.",
+        "New finish flooring is supplied and installed by others",
+        "Please separate flooring supply from installation costs so we can compare options",
+    ],
+)
+def test_no_floor_covering_is_assumed_beside_other_work(line):
+    assert _added_for(line) == []
