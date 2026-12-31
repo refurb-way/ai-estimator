@@ -12,6 +12,7 @@ from app.schemas import (
     LLMIntakeFinalizeOutput,
 )
 from app.services.project_intake_knowledge import load_project_intake_knowledge
+from app.services.llm_usage import log_llm_usage
 
 if TYPE_CHECKING:
     from openai import OpenAI
@@ -168,6 +169,7 @@ class IntakeLLMClient:
             input=self._build_chat_input(payload),
             text_format=LLMIntakeChatOutput,
         )
+        log_llm_usage("project_intake_chat", getattr(response, "usage", None))
         parsed = getattr(response, "output_parsed", None)
         if parsed is None:
             raise RuntimeError("Intake chat returned no structured output.")
@@ -192,6 +194,7 @@ class IntakeLLMClient:
             input=self._build_finalize_input(payload),
             text_format=LLMIntakeFinalizeOutput,
         )
+        log_llm_usage("project_intake_finalize", getattr(response, "usage", None))
         parsed = getattr(response, "output_parsed", None)
         if parsed is None:
             raise RuntimeError("Intake finalize returned no structured output.")

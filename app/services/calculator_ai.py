@@ -31,6 +31,7 @@ from app.schemas import (
     LLMCalculatorParseOutput,
 )
 from app.services.llm_params import LIGHT_EFFORT, llm_kwargs
+from app.services.llm_usage import log_llm_usage
 
 logger = logging.getLogger(__name__)
 
@@ -526,6 +527,7 @@ def parse_project(text: str) -> CalculatorParseResponse:
             response_format=LLMCalculatorParseOutput,
             **llm_kwargs(settings.openai_model, effort=LIGHT_EFFORT),
         )
+        log_llm_usage("calculator_parse", getattr(completion, "usage", None))
         parsed = completion.choices[0].message.parsed
         if parsed is None:
             raise CalculatorAIUnavailable("no structured output")
@@ -664,6 +666,7 @@ def explain_estimate(req: CalculatorExplainRequest) -> CalculatorExplainResponse
             response_format=LLMCalculatorExplainOutput,
             **llm_kwargs(settings.openai_model, effort=LIGHT_EFFORT),
         )
+        log_llm_usage("calculator_explain", getattr(completion, "usage", None))
         parsed = completion.choices[0].message.parsed
         if parsed is None:
             raise CalculatorAIUnavailable("no structured output")
@@ -883,6 +886,7 @@ def ask_project(req: CalculatorAskRequest) -> CalculatorAskResponse:
             response_format=LLMCalculatorAskOutput,
             **llm_kwargs(settings.openai_model, effort=LIGHT_EFFORT),
         )
+        log_llm_usage("calculator_ask", getattr(completion, "usage", None))
         parsed = completion.choices[0].message.parsed
         if parsed is None:
             raise CalculatorAIUnavailable("no structured output")
@@ -941,6 +945,7 @@ def _transcribe_audio(req: CalculatorVoiceParseRequest) -> str:
         model=settings.openai_whisper_model,
         file=file_obj,
     )
+    log_llm_usage("calculator_voice", getattr(result, "usage", None))
     return (result.text or "").strip()
 
 

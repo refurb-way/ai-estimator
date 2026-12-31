@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from app.services.llm_params import LIGHT_EFFORT, llm_kwargs
 from app.config import settings
+from app.services.llm_usage import log_llm_usage
 
 if TYPE_CHECKING:
     from openai import OpenAI
@@ -246,6 +247,7 @@ class RoomLayoutService:
             text_format=_LLMChoices,
             **llm_kwargs(self.model, api="responses", temperature=0.4, effort=LIGHT_EFFORT),
         )
+        log_llm_usage("room_layout_choice", getattr(response, "usage", None))
         parsed = getattr(response, "output_parsed", None)
         if parsed is None:
             raise RoomLayoutError("Model returned no parsed structured output.")
@@ -308,6 +310,7 @@ class RoomLayoutService:
                 text_format=_LLMLayoutOutput,
                 **llm_kwargs(self.model, api="responses", temperature=0.4, effort=LIGHT_EFFORT),
             )
+            log_llm_usage("room_layout", getattr(response, "usage", None))
             parsed = getattr(response, "output_parsed", None)
         else:
             # Installed openai SDK predates the Responses API — fall back to the
@@ -318,6 +321,7 @@ class RoomLayoutService:
                 response_format=_LLMLayoutOutput,
                 **llm_kwargs(self.model, temperature=0.4, effort=LIGHT_EFFORT),
             )
+            log_llm_usage("room_layout", getattr(response, "usage", None))
             parsed = response.choices[0].message.parsed if response.choices else None
 
         if parsed is None:

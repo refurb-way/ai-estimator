@@ -15,6 +15,7 @@ from app.schemas import (
     PreviewUnmatchedItem,
 )
 from app.services.retry import call_with_request_retries
+from app.services.llm_usage import log_llm_usage
 
 if TYPE_CHECKING:
     from openai import OpenAI
@@ -131,6 +132,7 @@ class CustomWorkLLMClient:
             messages=_build_messages(catalog_context, messages),
             response_format=LLMCustomWorkOutput,
         )
+        log_llm_usage("custom_work_chat", getattr(response, "usage", None))
         parsed = response.choices[0].message.parsed
         if parsed is None:
             raise RuntimeError("Custom work chat returned no structured output.")
@@ -203,6 +205,7 @@ def batch_price_unmatched(
             ),
             label="batch_price_unmatched",
         )
+        log_llm_usage("price_unmatched", getattr(response, "usage", None))
         parsed: LLMBatchPriceOutput | None = response.choices[0].message.parsed
         if parsed is None:
             raise CustomPricingUnavailable("Model returned no structured output.")
