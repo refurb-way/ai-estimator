@@ -48,6 +48,7 @@ from app.services.named_layers import (
 from app.services.normalizer import (
     detect_area,
     expand_tokens,
+    fold_plural,
     is_scope_descriptor_segment,
     normalize_prompt,
     normalize_unit,
@@ -392,6 +393,12 @@ def _significant_support_tokens(value: str) -> set[str]:
     }
 
 
+def _in_the_singular(tokens: set[str]) -> set[str]:
+    """Plurals folded on both sides. A word that is no support as it stands stays none in the singular."""
+    ignored = {fold_plural(word) for word in _DIRECT_SUPPORT_STOP_TOKENS}
+    return expand_tokens({fold_plural(token) for token in tokens}) - ignored
+
+
 def _build_scope_support_tokens(scope_text: str, extracted_scope) -> set[str]:
     scope_parts = [scope_text]
     if extracted_scope is not None:
@@ -525,7 +532,11 @@ def _has_direct_scope_support(
         return True
 
     scope_tokens = _build_scope_support_tokens(scope_text, extracted_scope)
-    return bool(scope_tokens & row_tokens)
+    # "worktops" in the description is the "worktop" of the work's name: without this the model's right pick for
+    # "Fit new worktops and upstands" was thrown away as not asked for.
+    return bool(scope_tokens & row_tokens) or bool(
+        _in_the_singular(scope_tokens) & _in_the_singular(row_tokens)
+    )
 
 
 def _resolve_shortlist_limit(

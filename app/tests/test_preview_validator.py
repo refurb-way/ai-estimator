@@ -1,3 +1,5 @@
+import pytest
+
 from app.schemas import CandidateRow, LLMPreviewMatchedRow
 from app.services.preview_validator import validate_and_materialize_match
 
@@ -176,3 +178,27 @@ def test_a_room_area_alone_is_not_support_for_a_job_the_scope_never_mentions():
     assert _has_direct_scope_support(
         row, scope_text="Lay laminate flooring in the extension", extracted_scope=None, takeoff_suggestion=takeoff
     )
+
+
+@pytest.mark.parametrize(
+    ("work_name", "scope_text"),
+    [
+        # Real library names: the work is in the singular, the client writes the plural, or the other way round.
+        ("Worktop fitting, laminated (Client supply)", "Fit new worktops and upstands."),
+        ("Radiators removal", "Take out the old radiator."),
+    ],
+)
+def test_a_plural_in_the_description_supports_the_singular_in_the_work(work_name, scope_text):
+    from app.schemas import CandidateRow
+    from app.services.matcher import _has_direct_scope_support
+
+    row = CandidateRow(INSIDEQUOTESGUID="1", WorkName=work_name, Unit="No.")
+    assert _has_direct_scope_support(row, scope_text=scope_text, extracted_scope=None)
+
+
+def test_folding_plurals_does_not_turn_filler_words_into_support():
+    from app.schemas import CandidateRow
+    from app.services.matcher import _has_direct_scope_support
+
+    row = CandidateRow(INSIDEQUOTESGUID="1", WorkName="Lay laminate flooring with underlay", Unit="m2")
+    assert not _has_direct_scope_support(row, scope_text="Fit new worktops and upstands.", extracted_scope=None)
