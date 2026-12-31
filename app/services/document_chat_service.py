@@ -90,6 +90,7 @@ def _summarise_turns(turns: list[dict], client: object, model: str) -> str:
             ],
             **llm_kwargs(model, max_tokens=400, effort=LIGHT_EFFORT),
         )
+        log_llm_usage("document_chat_summary", getattr(resp, "usage", None))
         return resp.choices[0].message.content.strip()
     except Exception as exc:
         logger.warning("Chat history summarisation failed: %s", exc)

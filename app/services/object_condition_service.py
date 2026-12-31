@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 from app.services.llm_params import LIGHT_EFFORT, llm_kwargs
 from app.config import settings
+from app.services.llm_usage import log_llm_usage
 
 logger = logging.getLogger(__name__)
 
@@ -221,6 +222,7 @@ class ObjectConditionService:
             ],
             **llm_kwargs(self.model, max_tokens=200 * len(items_to_send) + 100, effort=LIGHT_EFFORT),
         )
+        log_llm_usage("object_condition", getattr(response, "usage", None))
         latency_ms = int((perf_counter() - started_at) * 1000)
         cached_tokens = 0
         usage = getattr(response, "usage", None)

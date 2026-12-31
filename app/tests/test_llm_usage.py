@@ -1,4 +1,6 @@
+import ast
 import logging
+from pathlib import Path
 from types import SimpleNamespace as NS
 
 from app.services.llm_usage import log_llm_usage, usage_numbers
@@ -57,3 +59,26 @@ def test_missing_usage_or_odd_objects_never_raise(caplog):
 def test_the_usage_lines_reach_stdout_although_the_service_configures_no_logging(capsys):
     log_llm_usage("ai_fill_preview", _chat_usage())
     assert "llm_usage label=ai_fill_preview prompt=1610 cached=1514" in capsys.readouterr().out
+
+
+def test_every_model_call_records_what_it_used():
+    """The cost report is made from these lines, so a call that writes none is money the report never sees."""
+    calls = (
+        "responses.parse(",
+        "responses.create(",
+        "chat.completions.parse(",
+        "chat.completions.create(",
+        "images.edit(",
+        "images.generate(",
+        "audio.transcriptions.create(",
+    )
+    services = Path(__file__).resolve().parents[1] / "services"
+    silent = []
+    for path in sorted(services.glob("*.py")):
+        source = path.read_text()
+        for node in ast.walk(ast.parse(source)):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                body = ast.get_source_segment(source, node) or ""
+                if any(call in body for call in calls) and "log_llm_usage" not in body:
+                    silent.append(f"{path.name}:{node.name}")
+    assert silent == []

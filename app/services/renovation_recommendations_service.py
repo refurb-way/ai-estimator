@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 
 from app.services.llm_params import LIGHT_EFFORT, llm_kwargs
 from app.config import settings
+from app.services.llm_usage import log_llm_usage
 
 if TYPE_CHECKING:
     from openai import OpenAI
@@ -168,6 +169,7 @@ class RenovationRecommendationsService:
                 text_format=_LLMRecommendationsOutput,
                 **llm_kwargs(self.model, api="responses", temperature=0.4, effort=LIGHT_EFFORT),
             )
+            log_llm_usage("renovation_recommendations", getattr(response, "usage", None))
             parsed = getattr(response, "output_parsed", None)
         else:
             # Installed openai SDK predates the Responses API — fall back to the
@@ -178,6 +180,7 @@ class RenovationRecommendationsService:
                 response_format=_LLMRecommendationsOutput,
                 **llm_kwargs(self.model, temperature=0.4, effort=LIGHT_EFFORT),
             )
+            log_llm_usage("renovation_recommendations", getattr(response, "usage", None))
             parsed = response.choices[0].message.parsed if response.choices else None
 
         if parsed is None:

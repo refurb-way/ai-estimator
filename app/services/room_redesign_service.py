@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel, Field, model_validator
 
 from app.config import settings
+from app.services.llm_usage import log_llm_usage
 
 if TYPE_CHECKING:
     from openai import OpenAI
@@ -232,6 +233,7 @@ class RoomRedesignService:
             edit_kwargs["mask"] = mask_file
 
         response = self.client.images.edit(**edit_kwargs)
+        log_llm_usage("room_redesign_picture", getattr(response, "usage", None))
 
         data = response.data or []
         if not data or not data[0].b64_json:
