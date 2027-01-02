@@ -75,15 +75,23 @@ def clean_draft(kind: str, raw: str) -> str:
     return _clean_paragraph(raw) if kind == "cover" else "\n".join(_clean_lines(raw))
 
 
+# Section names that file work away but say nothing to a client about what is being done.
+_NAMELESS_SECTIONS = (
+    "internal",
+    "preliminaries",
+    "general",
+    "miscellaneous",
+    "other",
+    "imported items",
+    "library",
+)
+
+
 def _sections(request: ClientTextRequest) -> list[str]:
     seen: dict[str, None] = {}
     for item in request.items:
         name = re.sub(r"^\s*\d+(?:\.\d+)*\.?\s*", "", item.group or "").strip()
-        if (
-            name
-            and name.lower() not in ("internal", "preliminaries")
-            and not _dirty(name)
-        ):
+        if name and name.lower() not in _NAMELESS_SECTIONS and not _dirty(name):
             seen.setdefault(name, None)
     return list(seen)
 
@@ -112,9 +120,13 @@ def _rules_text(request: ClientTextRequest) -> str:
                 "Any asbestos found during the strip-out is dealt with separately by a licensed contractor."
             )
         if _mentions(request, r"electric|socket|light|wiring|fuse"):
-            lines.append(
-                "Electrical work is tested and a certificate is provided on completion."
+            # A certificate is promised only where the quote has a line for one.
+            certificate = (
+                " and a certificate is provided"
+                if _mentions(request, r"certificat|\beicr\b")
+                else ""
             )
+            lines.append(f"Electrical work is tested on completion{certificate}.")
         if _mentions(request, r"boiler|radiator|heating|plumb"):
             lines.append(
                 "Plumbing and heating work is tested and commissioned before handover."
@@ -205,7 +217,12 @@ def _llm_text(request: ClientTextRequest) -> str:
                 model=settings.openai_model,
                 input=messages,
                 text_format=LLMClientTextOutput,
-                **llm_kwargs(settings.openai_model, api="responses", temperature=0.3, effort=LIGHT_EFFORT),
+                **llm_kwargs(
+                    settings.openai_model,
+                    api="responses",
+                    temperature=0.3,
+                    effort=LIGHT_EFFORT,
+                ),
             )
             log_llm_usage("client_text", getattr(response, "usage", None))
             return getattr(response, "output_parsed", None)

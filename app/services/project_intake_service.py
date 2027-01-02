@@ -42,7 +42,9 @@ def _empty_project_brief() -> ProjectBriefV1:
         mep=_empty_section("MEP"),
         finishes=_empty_section("Finishes"),
         site_conditions=_empty_section("Site Conditions"),
-        client_supply_vs_combit_supply=_empty_section("Client Supply vs Combit Supply"),
+        client_supply_vs_combit_supply=_empty_section(
+            "Client Supply vs Contractor Supply"
+        ),
         missing_rfi=_empty_section("Missing / RFI"),
         source_documents=[],
         confidence_summary={},
@@ -86,16 +88,43 @@ def _find_source_lines(
                 for part in asset.document_excerpt.splitlines()
                 if part.strip()
             )
-    for turn in turns:
-        if turn.message.strip():
-            lines.extend(
-                part.strip() for part in turn.message.splitlines() if part.strip()
-            )
-    if latest_message.strip():
-        lines.extend(
-            part.strip() for part in latest_message.splitlines() if part.strip()
-        )
+    lines.extend(_note_lines(turns, latest_message))
     return lines
+
+
+def _note_lines(turns: list, latest_message: str) -> list[str]:
+    """What the person typed themselves (the assistant's replies are not scope)."""
+    messages = [turn.message for turn in turns if turn.role != "assistant"]
+    messages.append(latest_message)
+    return [
+        " ".join(part.split())
+        for message in messages
+        for part in message.splitlines()
+        if part.strip()
+    ]
+
+
+# A room in the schedule of a read drawing pack:
+# "- Kitchen: W 3.60m × L 4.50m = 16.20m²  CH 2.4m  [p1]" or "- Hall: 5.10m²".
+_SCHEDULE_ROOM_RE = re.compile(
+    r"^-\s*(?P<name>[^:]+?):\s*"
+    r"(?:W\s*(?:(?P<width>\d+(?:\.\d+)?)m|—)\s*[×x]\s*"
+    r"L\s*(?:(?P<length>\d+(?:\.\d+)?)m|—)\s*=\s*)?"
+    r"(?P<area>\d+(?:\.\d+)?)\s*m²"
+    r"(?:\s+CH\s*(?P<ceiling>\d+(?:\.\d+)?)m)?"
+)
+
+
+def _schedule_room_fact(line: str) -> str | None:
+    found = _SCHEDULE_ROOM_RE.match(line)
+    if not found:
+        return None
+    if found["width"] and found["length"]:
+        size = f"{found['width']} x {found['length']}"
+    else:
+        size = f"{found['area']} m2"
+    ceiling = f", ceiling {found['ceiling']} m" if found["ceiling"] else ""
+    return f"{found['name'].strip()}: {size}{ceiling}"
 
 
 def _build_brief_from_sources(
@@ -203,6 +232,15 @@ def _build_brief_from_sources(
     )
     for line in lines:
         lowered = line.lower()
+        schedule_room = _schedule_room_fact(line)
+        if schedule_room:
+            _append_fact(
+                brief.areas_dimensions,
+                schedule_room,
+                source="document",
+                confidence="high",
+            )
+            continue
         room_match = re.match(
             r"^(?P<name>.+?):\s*(?P<width>\d+(?:\.\d+)?)\s*[x×]\s*(?P<length>\d+(?:\.\d+)?)",
             line,
@@ -283,6 +321,27 @@ def _build_brief_from_sources(
                 brief.existing_layout, line, source="user", confidence="medium"
             )
 
+    # A note the keywords did not place anywhere the scope is written from still has to reach it.
+    written = {
+        fact.text
+        for section in (
+            brief.project_overview,
+            brief.areas_dimensions,
+            brief.internal_build,
+            brief.structural,
+            brief.mep,
+            brief.finishes,
+            brief.site_conditions,
+            brief.proposed_layout_scope,
+        )
+        for fact in section.facts
+    }
+    for note in _note_lines(payload.turns, getattr(payload, "message", "")):
+        if note not in written:
+            _append_fact(
+                brief.proposed_layout_scope, note, source="user", confidence="medium"
+            )
+
     brief.source_documents = [
         {
             "filename": asset.filename,
@@ -329,7 +388,7 @@ def _build_missing_items(
             )
         )
     if not project_brief.client_supply_vs_combit_supply.facts:
-        missing_items.append("Client-supply vs Combit-supply split is not defined.")
+        missing_items.append("Client-supply vs contractor-supply split is not defined.")
         questions.append(
             IntakeQuestion(
                 id="supply-split",
