@@ -148,3 +148,40 @@ def test_project_intake_finalize_returns_structured_scope_markdown(monkeypatch) 
     assert body["handoff_readiness"] is True
     assert "PROPERTY:" in body["structured_scope_markdown"]
     assert "FLOOR AREAS & ROOMS:" in body["structured_scope_markdown"]
+
+
+def test_fallback_brief_keeps_the_schedule_rooms_and_the_persons_note(
+    monkeypatch,
+) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "")
+    from app.services.project_intake_service import _build_brief_from_sources
+    from app.services.project_intake_renderer import (
+        render_project_brief_to_structured_scope,
+    )
+    from app.schemas import IntakeChatRequest
+
+    payload = _payload(message="Client wants the chimney breast gone.")
+    payload["assets"] = [
+        dict(
+            payload["assets"][0],
+            document_excerpt=(
+                "Rooms with dimensions:\n"
+                "Ground Floor:\n"
+                "  - Kitchen: W 3.60m × L 4.50m = 16.20m²  CH 2.4m  [p1]\n"
+                "  - Hall: 5.10m²  [p1]\n"
+            ),
+        )
+    ]
+    payload["turns"] = [
+        {"role": "user", "message": "Keep the old floorboards."},
+        {"role": "assistant", "message": "I updated the structured project brief."},
+    ]
+
+    brief = _build_brief_from_sources(IntakeChatRequest.model_validate(payload))
+    scope = render_project_brief_to_structured_scope(brief)
+
+    assert "Kitchen: 3.60 x 4.50, ceiling 2.4 m" in scope
+    assert "Hall: 5.10 m2" in scope
+    assert "Keep the old floorboards." in scope
+    assert "Client wants the chimney breast gone." in scope
+    assert "I updated the structured project brief" not in scope

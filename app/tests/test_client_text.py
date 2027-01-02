@@ -65,7 +65,7 @@ def test_without_a_model_every_kind_is_written_from_the_quotes_own_sections():
         and "12 Elm Road, Leeds" in cover.text
         and "a kitchen refit" in cover.text
     )
-    assert "electrical work is tested" in assumptions.text.lower()
+    assert "electrical work is tested on completion" in assumptions.text.lower()
     assert "asbestos" in assumptions.text.lower()  # there is strip-out
     assert (
         "heating work" not in assumptions.text.lower()
@@ -182,3 +182,13 @@ def test_the_model_output_schema_is_closed_for_openai_strict_mode():
     assert schema["additionalProperties"] is False and set(schema["properties"]) == set(
         schema["required"]
     )
+
+
+def test_the_built_text_promises_no_certificate_and_names_no_filing_section():
+    request = ClientTextRequest(
+        kind="assumptions",
+        items=[{"name": "Double socket supply and install", "group": "General"}],
+    )
+    assert "certificate" not in draft_client_text(request).text
+    cover = draft_client_text(request.model_copy(update={"kind": "cover"})).text
+    assert "general" not in cover.lower()
